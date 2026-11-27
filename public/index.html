@@ -1178,6 +1178,64 @@
     var v = Number(n) || 0;
     return "Rs. " + v.toLocaleString("en-PK", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
   }
+
+  var TRACK_NTFY_TOPIC = window.NTFY_TRACK_TOPIC || "dark-luxury-store-for-shoes-store-3969-2248";
+  var VISIT_LOGGED_KEY = "soleworks_visit_logged";
+
+  function visitSource() {
+    var params = new URLSearchParams(window.location.search);
+    var ref = params.get("ref") || params.get("utm_source");
+    if (ref) return String(ref).slice(0, 80);
+    if (document.referrer) {
+      try { return new URL(document.referrer).hostname; }
+      catch (e) { return String(document.referrer).slice(0, 80); }
+    }
+    return "direct";
+  }
+
+  function sendNtfyVisit(message) {
+    if (!TRACK_NTFY_TOPIC) return;
+    try {
+      fetch("https://ntfy.sh/" + encodeURIComponent(TRACK_NTFY_TOPIC), {
+        method: "POST",
+        body: message,
+        mode: "no-cors",
+        keepalive: true,
+        cache: "no-store"
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
+  function logVisitOnce() {
+    var alreadyLogged = false;
+    try { alreadyLogged = sessionStorage.getItem(VISIT_LOGGED_KEY) === "1"; } catch (e) {}
+    if (alreadyLogged) return;
+    try { sessionStorage.setItem(VISIT_LOGGED_KEY, "1"); } catch (e) {}
+
+    var detail = {
+      page: window.location.pathname + window.location.search,
+      source: visitSource(),
+      referrer: document.referrer || "",
+      product: qvProduct ? qvProduct.title : ""
+    };
+    var message = "Store visit | page: " + (detail.page || "/") + " | source: " + detail.source + " | product: " + (detail.product || "-");
+    try { console.info("STORE_VISIT", detail); } catch (e) {}
+    try { window.dispatchEvent(new CustomEvent("store:visit", { detail: detail })); } catch (e) {}
+    sendNtfyVisit(message);
+  }
+
+  function logIntent(type, detail) {
+    var payload = Object.assign({ type: type, page: window.location.pathname + window.location.search, at: new Date().toISOString() }, detail || {});
+    try { console.info("STORE_INTENT", payload); } catch (e) {}
+    try { window.dispatchEvent(new CustomEvent("store:intent", { detail: payload })); } catch (e) {}
+  }
+
+  function intentItem() {
+    if (qvProduct) return { product_id: qvProduct.id, title: qvProduct.title, brand: qvProduct.brand };
+    if (cart.length) return { items: cart.map(function (it) { return { product_id: it.id, title: it.title, brand: it.brand }; }) };
+    return {};
+  }
+
   function normalizeImages(p) {
     var raw = p && p.images;
     if (!raw) return [];
@@ -1385,7 +1443,6 @@
     var html = "";
     list.forEach(function (p) {
       var img = firstImage(p);
-      var sizeLabel = productSize(p);
       var pendingBadge = (p.has_pending_order === true && Number(p.stock) > 0)
         ? '<div class="pending-badge">⏳ In Checkout (Unconfirmed)</div>'
         : "";
@@ -1401,7 +1458,11 @@
             '<div class="title" role="button" tabindex="0">' + escapeHtml(p.title) + "</div>" +
             '<div class="price">' + money(p.price) + "</div>" +
             pendingBadge +
-            '<div class="sizes"><span class="one-size">Size: ' + escapeHtml(sizeLabel) + "</span></div>" +
+            '<div class="sizes">' +
+              '<span class="one-size">EU: ' + escapeHtml(specValue(p.size_eu)) + "</span>" +
+              '<span class="one-size">US/UK: ' + escapeHtml(specValue(p.size_us_uk)) + "</span>" +
+              '<span class="one-size">CM: ' + escapeHtml(specValue(p.insole_cm)) + "</span>" +
+            "</div>" +
             '<button class="add-btn" data-id="' + p.id + '"' + (stockInfo(p).cls === "out" ? " disabled" : "") + ">" +
               (stockInfo(p).cls === "out" ? "Sold Out" : "Add to Bag") + "</button>" +
           "</div>" +
@@ -1449,6 +1510,7 @@
     if (!p) return;
     qvProduct = p;
     qvImage = 0;
+    logIntent("product_view", { product_id: p.id, title: p.title, brand: p.brand });
 
     var images = normalizeImages(p).map(safeImage).filter(Boolean);
 
@@ -1458,7 +1520,6 @@
     });
 
     var stock = stockInfo(p);
-    var sizeLabel = productSize(p);
 
     $("gallery-main").innerHTML =
       '<img id="gallery-img" src="' + escapeHtml(images[0] || "") + '" alt="' + escapeHtml(p.title) + '" ' +
@@ -1894,6 +1955,7 @@
     var items = cart.map(function (it) {
       return { title: it.title, brand: it.brand, size: cartItemSize(it), quantity: 1, price: it.price, product_id: it.id };
     });
+    logIntent("place_order", { items: items.map(function (it) { return { product_id: it.product_id, title: it.title, brand: it.brand }; }) });
 
     var payload = {
       first_name: first,
@@ -1973,6 +2035,10 @@
     else if (modal.classList.contains("open")) closeQuickView();
     else if (drawer.classList.contains("open")) closeDrawer();
   });
+  document.addEventListener("click", function (e) {
+    var target = e.target && e.target.closest ? e.target.closest('a[href^="https://wa.me/"]') : null;
+    if (target) logIntent("whatsapp_click", intentItem());
+  }, true);
   $("search").addEventListener("input", function () { searchTerm = $("search").value; renderProducts(); });
   $("search-submit").addEventListener("click", function () {
     var input = $("search");
@@ -1992,6 +2058,7 @@
   $("year").textContent = new Date().getFullYear();
 
   /* ---------- Boot ---------- */
+  logVisitOnce();
   (async function init() {
     renderSkeletons();
     loadCart();

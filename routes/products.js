@@ -1,10 +1,59 @@
 const express = require("express");
+const multer = require("multer");
+const path = require("path");
 const db = require("../db");
 const authenticate = require("../middleware/auth");
-const upload = require("../middleware/upload");
-const { inspectUploadedImage, fileToDataUrl, MAX_IMAGE_FILES } = require("../middleware/upload");
+const { inspectUploadedImage, fileToDataUrl, INVALID_IMAGE_MESSAGE } = require("../middleware/upload");
 
 const router = express.Router();
+const MAX_IMAGES = 5;
+const MAX_FILE_SIZE = 2 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png"]);
+const ALLOWED_IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png"]);
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  fileFilter: (req, file, cb) => {
+    if (!file || !ALLOWED_IMAGE_TYPES.has(file.mimetype)) {
+      return cb(new Error(INVALID_IMAGE_MESSAGE), false);
+    }
+    const ext = path.extname(file.originalname || "").toLowerCase();
+    if (!ALLOWED_IMAGE_EXTENSIONS.has(ext)) {
+      return cb(new Error(INVALID_IMAGE_MESSAGE), false);
+    }
+    cb(null, true);
+  },
+  limits: {
+    files: MAX_IMAGES,
+    fileSize: MAX_FILE_SIZE,
+    fields: 30,
+  },
+});
+
+function uploadProductImages(req, res, next) {
+  upload.array("images", MAX_IMAGES)(req, res, (err) => {
+    if (!err) return next();
+    console.error("Error uploading product images:", err);
+    if (err instanceof multer.MulterError) {
+      if (err.code === "LIMIT_FILE_SIZE") {
+        return res.status(400).json({ message: "Image is too large. Maximum size is 2MB." });
+      }
+      if (err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE") {
+        return res.status(400).json({ message: "You can upload a maximum of 5 images." });
+      }
+      return res.status(400).json({ message: err.message || "Image upload failed." });
+    }
+    return res.status(400).json({ message: err.message || "Image upload failed." });
+  });
+}
+
+function inspectProductImages(req, res, next) {
+  inspectUploadedImage(req, res, (err) => {
+    if (!err) return next();
+    console.error("Error validating product images:", err);
+    return res.status(400).json({ message: err.message || "Uploaded file is not a valid image." });
+  });
+}
 
 function httpError(status, message) {
   const err = new Error(message);
@@ -26,13 +75,21 @@ let ensureProductColumnsPromise = null;
 
 function ensureProductColumns() {
   if (!ensureProductColumnsPromise) {
-    ensureProductColumnsPromise = db.query(
-      `ALTER TABLE products
-         ADD COLUMN IF NOT EXISTS size_eu TEXT,
-         ADD COLUMN IF NOT EXISTS size_us_uk TEXT,
-         ADD COLUMN IF NOT EXISTS insole_cm TEXT`
-    ).catch((err) => {
+    ensureProductColumnsPromise = (async () => {
+      await db.query(
+        `ALTER TABLE products
+           ADD COLUMN IF NOT EXISTS size_eu TEXT,
+           ADD COLUMN IF NOT EXISTS size_us_uk TEXT,
+           ADD COLUMN IF NOT EXISTS insole_cm TEXT`
+      );
+      try {
+        await db.query("ALTER TABLE products ALTER COLUMN size DROP NOT NULL");
+      } catch (err) {
+        console.error("Could not relax legacy products.size constraint:", err && err.message ? err.message : err);
+      }
+    })().catch((err) => {
       ensureProductColumnsPromise = null;
+      console.error("Error ensuring product columns:", err);
       throw err;
     });
   }
@@ -75,7 +132,7 @@ router.get("/", async (req, res) => {
   }
 });
 
-router.post("/", authenticate, upload.array("images", MAX_IMAGE_FILES), inspectUploadedImage, async (req, res) => {
+router.post("/", authenticate, uploadProductImages, inspectProductImages, async (req, res) => {
   try {
     await ensureProductColumns();
     const title = String(req.body.title || "").trim();
@@ -99,9 +156,11 @@ router.post("/", authenticate, upload.array("images", MAX_IMAGE_FILES), inspectU
     const sizeEu = optionalText(req.body.size_eu);
     const sizeUsUk = optionalText(req.body.size_us_uk);
     const insoleCm = optionalText(req.body.insole_cm);
-    const images = Array.isArray(req.files)
-      ? req.files.map(fileToDataUrl).filter(Boolean)
-      : [];
+    const images = [];
+    for (const file of Array.isArray(req.files) ? req.files : []) {
+      const dataUrl = fileToDataUrl(file);
+      if (dataUrl) images.push(dataUrl);
+    }
     const stockVal = req.body.stock;
     const stock = stockVal === undefined || stockVal === null || stockVal === ""
       ? 1
@@ -115,14 +174,14 @@ router.post("/", authenticate, upload.array("images", MAX_IMAGE_FILES), inspectU
     );
     res.status(201).json({ product: rows[0] });
   } catch (err) {
+    console.error("Error creating product:", err);
     const statusCode = err && err.statusCode ? err.statusCode : 500;
     const message = err && err.message ? err.message : "Failed to create product.";
-    if (statusCode >= 500) console.error("Error creating product:", err);
     res.status(statusCode).json({ message });
   }
 });
 
-router.put("/:id", authenticate, upload.array("images", MAX_IMAGE_FILES), inspectUploadedImage, async (req, res) => {
+router.put("/:id", authenticate, uploadProductImages, inspectProductImages, async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
     return res.status(400).json({ message: "Invalid product id." });
@@ -159,7 +218,11 @@ router.put("/:id", authenticate, upload.array("images", MAX_IMAGE_FILES), inspec
 
     let images = Array.isArray(existing[0].images) ? existing[0].images.slice() : [];
     if (Array.isArray(req.files) && req.files.length > 0) {
-      images = req.files.map(fileToDataUrl).filter(Boolean);
+      images = [];
+      for (const file of req.files) {
+        const dataUrl = fileToDataUrl(file);
+        if (dataUrl) images.push(dataUrl);
+      }
     }
 
     const stockVal = req.body.stock;
@@ -187,9 +250,9 @@ router.put("/:id", authenticate, upload.array("images", MAX_IMAGE_FILES), inspec
     );
     res.json({ product: rows[0] });
   } catch (err) {
+    console.error("Error updating product:", err);
     const statusCode = err && err.statusCode ? err.statusCode : 500;
     const message = err && err.message ? err.message : "Failed to update product.";
-    if (statusCode >= 500) console.error("Error updating product:", err);
     res.status(statusCode).json({ message });
   }
 });
