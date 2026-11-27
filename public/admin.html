@@ -199,6 +199,19 @@
               </div>
             </div>
             <div>
+              <label class="block text-sm text-neutral-300 mb-1" for="p-category">Category</label>
+              <input id="p-category" type="text" list="category-options" value="Shoes" class="w-full rounded-lg bg-neutral-950 border border-neutral-700 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-500" placeholder="Shoes">
+              <datalist id="category-options">
+                <option value="Shoes"></option>
+                <option value="Watches"></option>
+                <option value="Shirts &amp; Trousers"></option>
+                <option value="Hoodies"></option>
+                <option value="Perfumes"></option>
+                <option value="Glasses"></option>
+                <option value="Gadgets"></option>
+              </datalist>
+            </div>
+            <div>
               <label class="block text-sm text-neutral-300 mb-1" for="p-sizes">Sizes (comma separated)</label>
               <input id="p-sizes" type="text" class="w-full rounded-lg bg-neutral-950 border border-neutral-700 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-500" placeholder="7, 8, 9, 10">
             </div>
@@ -288,6 +301,53 @@ let imagesProcessing = false;
 const MAX_PRODUCT_IMAGES = 5;
 const MAX_IMAGE_BYTES = 1024 * 1024;
 const MAX_IMAGE_DIMENSION = 1600;
+const PRODUCT_CATEGORIES = ["Shoes", "Watches", "Shirts & Trousers", "Hoodies", "Perfumes", "Glasses", "Gadgets"];
+const CATEGORY_STORAGE_KEY = "soleworks_product_categories";
+const CATEGORY_ALIASES = {
+  all: "", sneakers: "Shoes", sneaker: "Shoes", sports: "Shoes", sport: "Shoes",
+  boots: "Shoes", boot: "Shoes", casual: "Shirts & Trousers", watches: "Watches", watch: "Watches",
+  accessories: "Glasses", accessory: "Glasses",
+  perfume: "Perfumes", perfumes: "Perfumes", fragrance: "Perfumes", cologne: "Perfumes", scent: "Perfumes"
+};
+
+function categoryMap() {
+  try { return JSON.parse(localStorage.getItem(CATEGORY_STORAGE_KEY) || "{}") || {}; }
+  catch (e) { return {}; }
+}
+function canonicalCategory(value) {
+  const text = String(value || "").trim().toLowerCase();
+  if (!text) return "";
+  if (Object.prototype.hasOwnProperty.call(CATEGORY_ALIASES, text)) return CATEGORY_ALIASES[text];
+  return PRODUCT_CATEGORIES.find((c) => c.toLowerCase() === text) || "";
+}
+function inferCategory(p) {
+  const text = [p && p.title, p && p.brand].filter(Boolean).join(" ").toLowerCase();
+  if (/watch|watches|timepiece/.test(text)) return "Watches";
+  if (/glass|glasses|eyewear|sunglass/.test(text)) return "Glasses";
+  if (/gadget|electronic|headphone|earbud|speaker|charger|smart|camera|laptop/.test(text)) return "Gadgets";
+  if (/hoodie/.test(text)) return "Hoodies";
+  if (/perfume|fragrance|cologne|scent/.test(text)) return "Perfumes";
+  if (/shirt|trouser|pant|formal|casual|outfit/.test(text)) return "Shirts & Trousers";
+  if (/shoe|sneaker|runner|trainer|athletic|gym|sport|boot|sandal|loafer|cricket|football/.test(text)) return "Shoes";
+  return "Shoes";
+}
+function productCategory(p) {
+  if (!p) return "Shoes";
+  const explicit = canonicalCategory(p.category);
+  if (explicit) return explicit;
+  const map = categoryMap();
+  const stored = map[String(p.id)] || map[String(p.title || "").toLowerCase()];
+  return canonicalCategory(stored) || inferCategory(p);
+}
+function saveProductCategory(product, category) {
+  if (!product) return;
+  const chosen = canonicalCategory(category);
+  if (!chosen) return;
+  const map = categoryMap();
+  map[String(product.id)] = chosen;
+  if (product.title) map[String(product.title).toLowerCase()] = chosen;
+  try { localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(map)); } catch (e) {}
+}
 
 function toast(msg) {
   const t = $("toast");
@@ -728,6 +788,7 @@ function resetProductForm() {
   imagesProcessing = false;
   $("product-form").reset();
   $("p-stock").value = "1";
+  $("p-category").value = "Shoes";
   $("p-filename").textContent = "No files selected";
   $("p-preview").classList.add("hidden");
   $("p-preview").removeAttribute("src");
@@ -748,6 +809,7 @@ function editProduct(id) {
   $("p-title").value = p.title || "";
   $("p-brand").value = p.brand || "";
   $("p-price").value = p.price != null ? p.price : "";
+  $("p-category").value = productCategory(p);
   $("p-sizes").value = (p.sizes || []).join(", ");
   $("p-size-eu").value = p.size_eu != null ? p.size_eu : "";
   $("p-size-us-uk").value = p.size_us_uk != null ? p.size_us_uk : "";
@@ -773,6 +835,7 @@ $("product-form").addEventListener("submit", async (e) => {
   const title = $("p-title").value.trim();
   const brand = $("p-brand").value.trim();
   const price = $("p-price").value;
+  const category = $("p-category").value;
   const sizes = $("p-sizes").value;
   const sizeEu = $("p-size-eu").value.trim();
   const sizeUsUk = $("p-size-us-uk").value.trim();
@@ -784,6 +847,7 @@ $("product-form").addEventListener("submit", async (e) => {
   fd.append("title", title);
   fd.append("brand", brand);
   fd.append("price", price);
+  fd.append("category", category);
   fd.append("sizes", sizes);
   fd.append("size_eu", sizeEu);
   fd.append("size_us_uk", sizeUsUk);
@@ -792,13 +856,15 @@ $("product-form").addEventListener("submit", async (e) => {
   compressedImages.forEach((item, index) => fd.append("images", item.blob, "image-" + (index + 1) + ".jpg"));
   const btn = $("save-product"); btn.disabled = true;
   try {
+    let data;
     if (editingId) {
-      await api(`/products/${editingId}`, { method: "PUT", body: fd });
+      data = await api(`/products/${editingId}`, { method: "PUT", body: fd });
       $("form-msg").textContent = "Product updated successfully.";
     } else {
-      await api(`/products`, { method: "POST", body: fd });
+      data = await api(`/products`, { method: "POST", body: fd });
       $("form-msg").textContent = "Product added successfully.";
     }
+    saveProductCategory(data && data.product ? data.product : { id: editingId, title }, category);
     resetProductForm();
     loadProducts();
   } catch (err) { $("form-error").textContent = err.message; }
