@@ -1701,7 +1701,7 @@
 
     function start() {
       if (timer) clearInterval(timer);
-      timer = setInterval(function () { show(index + 1); }, 4000);
+      timer = setInterval(function () { show(index + 1); }, 1000);
     }
 
     dots.innerHTML = slides.map(function (slide, i) {
