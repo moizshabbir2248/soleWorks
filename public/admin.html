@@ -199,6 +199,11 @@
               </div>
             </div>
             <div>
+              <label class="block text-sm text-neutral-300 mb-1" for="p-old-price">Old Price / Original Price (PKR)</label>
+              <input id="p-old-price" type="number" min="0" step="0.01" class="w-full rounded-lg bg-neutral-950 border border-neutral-700 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-500" placeholder="Optional, e.g. 17999">
+              <p class="text-xs text-neutral-500 mt-1">Optional. Shown struck through on the storefront when higher than Price.</p>
+            </div>
+            <div>
               <label class="block text-sm text-neutral-300 mb-1" for="p-category">Category</label>
               <input id="p-category" type="text" list="category-options" value="Shoes" class="w-full rounded-lg bg-neutral-950 border border-neutral-700 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-500" placeholder="Shoes">
               <datalist id="category-options">
@@ -206,6 +211,7 @@
                 <option value="Watches"></option>
                 <option value="Shirts &amp; Trousers"></option>
                 <option value="Hoodies"></option>
+                <option value="Jackets"></option>
                 <option value="Perfumes"></option>
                 <option value="Glasses"></option>
                 <option value="Gadgets"></option>
@@ -301,13 +307,14 @@ let imagesProcessing = false;
 const MAX_PRODUCT_IMAGES = 5;
 const MAX_IMAGE_BYTES = 1024 * 1024;
 const MAX_IMAGE_DIMENSION = 1600;
-const PRODUCT_CATEGORIES = ["Shoes", "Watches", "Shirts & Trousers", "Hoodies", "Perfumes", "Glasses", "Gadgets"];
+const PRODUCT_CATEGORIES = ["Shoes", "Watches", "Shirts & Trousers", "Hoodies", "Jackets", "Perfumes", "Glasses", "Gadgets"];
 const CATEGORY_STORAGE_KEY = "soleworks_product_categories";
 const CATEGORY_ALIASES = {
   all: "", sneakers: "Shoes", sneaker: "Shoes", sports: "Shoes", sport: "Shoes",
   boots: "Shoes", boot: "Shoes", casual: "Shirts & Trousers", watches: "Watches", watch: "Watches",
   accessories: "Glasses", accessory: "Glasses",
-  perfume: "Perfumes", perfumes: "Perfumes", fragrance: "Perfumes", cologne: "Perfumes", scent: "Perfumes"
+  perfume: "Perfumes", perfumes: "Perfumes", fragrance: "Perfumes", cologne: "Perfumes", scent: "Perfumes",
+  jackets: "Jackets", jacket: "Jackets"
 };
 
 function categoryMap() {
@@ -326,6 +333,7 @@ function inferCategory(p) {
   if (/glass|glasses|eyewear|sunglass/.test(text)) return "Glasses";
   if (/gadget|electronic|headphone|earbud|speaker|charger|smart|camera|laptop/.test(text)) return "Gadgets";
   if (/hoodie/.test(text)) return "Hoodies";
+  if (/jacket|jackets|coat|blazer|outerwear/.test(text)) return "Jackets";
   if (/perfume|fragrance|cologne|scent/.test(text)) return "Perfumes";
   if (/shirt|trouser|pant|formal|casual|outfit/.test(text)) return "Shirts & Trousers";
   if (/shoe|sneaker|runner|trainer|athletic|gym|sport|boot|sandal|loafer|cricket|football/.test(text)) return "Shoes";
@@ -809,6 +817,7 @@ function editProduct(id) {
   $("p-title").value = p.title || "";
   $("p-brand").value = p.brand || "";
   $("p-price").value = p.price != null ? p.price : "";
+  $("p-old-price").value = p.old_price != null ? p.old_price : "";
   $("p-category").value = productCategory(p);
   $("p-sizes").value = (p.sizes || []).join(", ");
   $("p-size-eu").value = p.size_eu != null ? p.size_eu : "";
@@ -835,6 +844,7 @@ $("product-form").addEventListener("submit", async (e) => {
   const title = $("p-title").value.trim();
   const brand = $("p-brand").value.trim();
   const price = $("p-price").value;
+  const oldPrice = $("p-old-price").value.trim();
   const category = $("p-category").value;
   const sizes = $("p-sizes").value;
   const sizeEu = $("p-size-eu").value.trim();
@@ -847,6 +857,7 @@ $("product-form").addEventListener("submit", async (e) => {
   fd.append("title", title);
   fd.append("brand", brand);
   fd.append("price", price);
+  fd.append("old_price", oldPrice);
   fd.append("category", category);
   fd.append("sizes", sizes);
   fd.append("size_eu", sizeEu);

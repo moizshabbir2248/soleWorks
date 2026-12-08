@@ -47,50 +47,10 @@
   .container { max-width: 1200px; margin: 0 auto; padding: 0 24px; width: 100%; }
   body.locked { overflow: hidden; }
 
-  /* ---------- Announcement ticker (alert) ---------- */
-  .ticker {
-    display: block;
-    width: 100%;
-    position: sticky;
-    top: 0;
-    z-index: 60;
-    background: var(--accent);
-    color: #03261a;
-    border-bottom: 1px solid #059669;
-    overflow: hidden;
-    white-space: nowrap;
-    text-decoration: none;
-    box-shadow: 0 2px 12px rgba(16,185,129,.35);
-  }
-  .ticker-track {
-    display: inline-flex;
-    align-items: center;
-    width: max-content;
-    will-change: transform;
-    animation: ticker-scroll 24s linear infinite;
-  }
-  .ticker:hover .ticker-track,
-  .ticker:focus-visible .ticker-track { animation-play-state: paused; }
-  .ticker-item {
-    display: inline-block;
-    padding: 10px 40px;
-    font-size: 12px;
-    font-weight: 800;
-    letter-spacing: .12em;
-    text-transform: uppercase;
-  }
-  @keyframes ticker-scroll {
-    from { transform: translateX(0); }
-    to { transform: translateX(-50%); }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .ticker-track { animation: none; }
-  }
-
   /* ---------- Header ---------- */
   header {
     position: sticky;
-    top: 38px;
+    top: 0;
     z-index: 50;
     background: rgba(10,10,10,.82);
     backdrop-filter: blur(14px);
@@ -167,6 +127,9 @@
   .title { font-size: 15px; font-weight: 700; letter-spacing: -.01em; color: #1A1A1A; cursor: pointer; }
   .title:hover { text-decoration: underline; text-underline-offset: 3px; }
   .price { font-size: 16px; font-weight: 800; color: #1A1A1A; }
+  .price-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+  .price-old { font-size: 12px; font-weight: 600; color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1.5px; }
+  .discount-tag { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .02em; line-height: 1.4; }
   .sizes { display: flex; flex-wrap: wrap; gap: 6px; }
   .size-chip {
     min-width: 36px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px;
@@ -309,6 +272,9 @@
   .modal-brand { font-size: 11px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
   .modal-title { font-size: 24px; font-weight: 800; letter-spacing: -.02em; margin: 6px 0 8px; }
   .modal-price { font-size: 22px; font-weight: 800; margin-bottom: 10px; color: var(--price); }
+  .modal-price-row { margin-bottom: 10px; align-items: center; }
+  .modal-price-row .modal-price { margin-bottom: 0; }
+  .modal-price-row .price-old { font-size: 14px; }
   .modal-specs { margin: 4px 0 16px; border-top: 1px solid var(--line); }
   .modal-spec-row { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
   .modal-spec-row .label { color: var(--muted); }
@@ -536,6 +502,10 @@
     .brand { font-size: 10px; }
     .title { font-size: 13px; }
     .price { font-size: 15px; }
+    .price-row { gap: 5px; }
+    .price-old { font-size: 11px; }
+    .discount-tag { font-size: 9px; padding: 2px 5px; }
+    .modal-price-row .price-old { font-size: 12px; }
     .size-chip { min-width: 32px; padding: 7px 5px; font-size: 12px; border-radius: 7px; }
     .add-btn, .buy-btn { padding: 7px 6px; font-size: 11px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .quick-view { font-size: 12px; padding: 10px; }
@@ -584,8 +554,7 @@
     .trust-card { padding: 15px 14px; }
     .reviews { margin-bottom: 48px; }
     .review-grid { grid-template-columns: 1fr; }
-    header { top: 34px; }
-    .ticker-item { font-size: 10px; letter-spacing: .1em; padding: 9px 28px; }
+
     footer { padding: 26px 18px; }
   }
 
@@ -624,8 +593,7 @@
   }
   body { background: var(--bg); color: var(--ink); }
   ::placeholder { color: #9A9A9A; }
-  .ticker { background: var(--dark); color: #fff; border-bottom: 0; box-shadow: none; }
-  .ticker-item { font-weight: 700; letter-spacing: .08em; }
+
   header { background: rgba(255,255,255,.94); border-bottom: 1px solid var(--line); box-shadow: 0 1px 0 rgba(17,17,17,.02); }
   .nav { height: 72px; }
   .logo { color: var(--ink); letter-spacing: -.03em; }
@@ -922,13 +890,6 @@
 </style>
 </head>
 <body>
-
-  <a class="ticker" href="https://wa.me/923322942248?text=Hello%2C%20I%20want%20to%20negotiate%20or%20bargain%20about%20an%20order." target="_blank" rel="noopener noreferrer" aria-label="Contact on WhatsApp for negotiation and bargaining">
-    <span class="ticker-track">
-      <span class="ticker-item">For negotiation and bargaining, contact on WhatsApp | Delivery charges PKR 500. free delivery on upto 5000pkr order</span>
-      <span class="ticker-item" aria-hidden="true">For negotiation and bargaining, contact on WhatsApp | Delivery charges PKR 500. free delivery on upto 5000pkr order</span>
-    </span>
-  </a>
 
   <header>
     <div class="container nav">
@@ -1263,7 +1224,7 @@
   var appliedCoupon = null; // { code, discount, subtotal }
   var searchTerm = "";
   var activeCategory = "All";
-  var CATEGORIES = ["All", "Shoes", "Watches", "Shirts & Trousers", "Hoodies", "Perfumes", "Glasses", "Gadgets"];
+  var CATEGORIES = ["All", "Shoes", "Watches", "Shirts & Trousers", "Hoodies", "Jackets", "Perfumes", "Glasses", "Gadgets"];
   var PRODUCT_CATEGORIES = CATEGORIES.slice(1);
   var CATEGORY_STORAGE_KEY = "soleworks_product_categories";
   var CATEGORY_PHOTOS = {
@@ -1272,6 +1233,7 @@
     "Watches": "https://images.unsplash.com/photo-1662384201132-c181be518cd2?auto=format&fit=crop&w=600&h=600&q=80",
     "Shirts & Trousers": "https://images.unsplash.com/photo-1690808672761-2d8829a9a268?auto=format&fit=crop&w=600&h=600&q=80",
     "Hoodies": "https://images.unsplash.com/photo-1559581958-df379578606a?auto=format&fit=crop&w=600&h=600&q=80",
+    "Jackets": "https://images.unsplash.com/photo-1551028719-00167b16eac5?auto=format&fit=crop&w=600&h=600&q=80",
     "Perfumes": "https://images.unsplash.com/photo-1590156221350-bbf9f89cd368?auto=format&fit=crop&w=600&h=600&q=80",
     "Glasses": "https://images.unsplash.com/photo-1662928245746-6b4a1e90f8e4?auto=format&fit=crop&w=600&h=600&q=80",
     "Gadgets": "https://images.unsplash.com/photo-1536656930057-9252abf296a5?auto=format&fit=crop&w=600&h=600&q=80"
@@ -1280,7 +1242,8 @@
     "all": "", "sneakers": "Shoes", "sneaker": "Shoes", "sports": "Shoes", "sport": "Shoes",
     "boots": "Shoes", "boot": "Shoes", "casual": "Shirts & Trousers", "watches": "Watches", "watch": "Watches",
     "accessories": "Glasses", "accessory": "Glasses",
-    "perfume": "Perfumes", "perfumes": "Perfumes", "fragrance": "Perfumes", "cologne": "Perfumes", "scent": "Perfumes"
+    "perfume": "Perfumes", "perfumes": "Perfumes", "fragrance": "Perfumes", "cologne": "Perfumes", "scent": "Perfumes",
+    "jackets": "Jackets", "jacket": "Jackets"
   };
   var qvProduct = null;     // product currently in quick view
   var qvImage = 0;
@@ -1367,6 +1330,21 @@
     return "PKR " + v.toLocaleString("en-PK", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
   }
 
+  function salePriceHtml(p, formatter, baseClass, rowClass) {
+    var price = Number(p && p.price) || 0;
+    var oldPrice = Number(p && p.old_price);
+    if (!Number.isFinite(oldPrice) || oldPrice <= price) {
+      return '<div class="' + baseClass + '">' + formatter(price) + "</div>";
+    }
+    var percent = Math.round(((oldPrice - price) / oldPrice) * 100);
+    var tag = percent > 0 ? "-" + percent + "%" : "SALE";
+    return '<div class="' + rowClass + '">' +
+      '<span class="' + baseClass + '">' + formatter(price) + "</span>" +
+      '<span class="price-old">' + formatter(oldPrice) + "</span>" +
+      '<span class="discount-tag">' + tag + "</span>" +
+    "</div>";
+  }
+
   function categoryMap() {
     try { return JSON.parse(localStorage.getItem(CATEGORY_STORAGE_KEY) || "{}") || {}; }
     catch (e) { return {}; }
@@ -1388,6 +1366,7 @@
     if (/glass|glasses|eyewear|sunglass/.test(text)) return "Glasses";
     if (/gadget|electronic|headphone|earbud|speaker|charger|smart|camera|laptop/.test(text)) return "Gadgets";
     if (/hoodie/.test(text)) return "Hoodies";
+    if (/jacket|jackets|coat|blazer|outerwear/.test(text)) return "Jackets";
     if (/perfume|fragrance|cologne|scent/.test(text)) return "Perfumes";
     if (/shirt|trouser|pant|formal|casual|outfit/.test(text)) return "Shirts & Trousers";
     if (/shoe|sneaker|runner|trainer|athletic|gym|sport|boot|sandal|loafer|cricket|football/.test(text)) return "Shoes";
@@ -1646,7 +1625,7 @@
           '<div class="card-body">' +
             '<div class="brand">' + escapeHtml(p.brand) + "</div>" +
             '<div class="title" role="button" tabindex="0">' + escapeHtml(p.title) + "</div>" +
-            '<div class="price">' + pkr(p.price) + "</div>" +
+            salePriceHtml(p, pkr, "price", "price-row") +
             pendingBadge +
             '<div class="sizes">' +
               '<span class="one-size">EU: ' + escapeHtml(specValue(p.size_eu)) + "</span>" +
@@ -1814,7 +1793,7 @@
     $("modal-details").innerHTML =
       '<div class="modal-brand">' + escapeHtml(p.brand) + "</div>" +
       '<div class="modal-title">' + escapeHtml(p.title) + "</div>" +
-      '<div class="modal-price">' + money(p.price) + "</div>" +
+      salePriceHtml(p, money, "modal-price", "price-row modal-price-row") +
       '<div class="modal-specs">' +
         '<div class="modal-spec-row"><span class="label">Size (EU)</span><span class="value">' + escapeHtml(specValue(p.size_eu)) + "</span></div>" +
         '<div class="modal-spec-row"><span class="label">Size (US / UK)</span><span class="value">' + escapeHtml(specValue(p.size_us_uk)) + "</span></div>" +

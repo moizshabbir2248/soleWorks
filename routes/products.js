@@ -80,7 +80,8 @@ function ensureProductColumns() {
         `ALTER TABLE products
            ADD COLUMN IF NOT EXISTS size_eu TEXT,
            ADD COLUMN IF NOT EXISTS size_us_uk TEXT,
-           ADD COLUMN IF NOT EXISTS insole_cm TEXT`
+           ADD COLUMN IF NOT EXISTS insole_cm TEXT,
+           ADD COLUMN IF NOT EXISTS old_price NUMERIC(10,2)`
       );
       try {
         await db.query("ALTER TABLE products ALTER COLUMN size DROP NOT NULL");
@@ -100,6 +101,13 @@ function optionalText(value, maxLen = 30) {
   if (value == null) return null;
   const text = String(value).trim();
   return text ? text.slice(0, maxLen) : null;
+}
+
+function optionalPrice(value) {
+  if (value === undefined || value === null || value === "") return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n;
 }
 
 router.get("/", async (req, res) => {
@@ -152,6 +160,7 @@ router.post("/", authenticate, uploadProductImages, inspectProductImages, async 
       throw httpError(400, "price must be a positive number.");
     }
 
+    const oldPrice = optionalPrice(req.body.old_price);
     const sizes = parseSizes(req.body.sizes);
     const sizeEu = optionalText(req.body.size_eu);
     const sizeUsUk = optionalText(req.body.size_us_uk);
@@ -167,10 +176,10 @@ router.post("/", authenticate, uploadProductImages, inspectProductImages, async 
       : (String(stockVal).toLowerCase() === "out" || String(stockVal) === "0" || String(stockVal).toLowerCase() === "false" ? 0 : 1);
 
     const { rows } = await db.query(
-      `INSERT INTO products (title, brand, price, images, sizes, stock, size_eu, size_us_uk, insole_cm)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      `INSERT INTO products (title, brand, price, images, sizes, stock, size_eu, size_us_uk, insole_cm, old_price)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING *`,
-      [title, brand, numericPrice, JSON.stringify(images), JSON.stringify(sizes), stock, sizeEu, sizeUsUk, insoleCm]
+      [title, brand, numericPrice, JSON.stringify(images), JSON.stringify(sizes), stock, sizeEu, sizeUsUk, insoleCm, oldPrice]
     );
     res.status(201).json({ product: rows[0] });
   } catch (err) {
@@ -209,7 +218,7 @@ router.put("/:id", authenticate, uploadProductImages, inspectProductImages, asyn
     const sizes = parseSizes(req.body.sizes);
 
     const { rows: existing } = await db.query(
-      "SELECT images, stock, size_eu, size_us_uk, insole_cm FROM products WHERE id = $1",
+      "SELECT images, stock, size_eu, size_us_uk, insole_cm, old_price FROM products WHERE id = $1",
       [id]
     );
     if (existing.length === 0) {
@@ -239,14 +248,17 @@ router.put("/:id", authenticate, uploadProductImages, inspectProductImages, asyn
     const insoleCm = req.body.insole_cm === undefined
       ? optionalText(existing[0].insole_cm)
       : optionalText(req.body.insole_cm);
+    const oldPrice = req.body.old_price === undefined
+      ? optionalPrice(existing[0].old_price)
+      : optionalPrice(req.body.old_price);
 
     const { rows } = await db.query(
       `UPDATE products
        SET title = $1, brand = $2, price = $3, images = $4, sizes = $5, stock = $6,
-           size_eu = $7, size_us_uk = $8, insole_cm = $9
-       WHERE id = $10
+           size_eu = $7, size_us_uk = $8, insole_cm = $9, old_price = $10
+       WHERE id = $11
        RETURNING *`,
-      [title, brand, numericPrice, JSON.stringify(images), JSON.stringify(sizes), stock, sizeEu, sizeUsUk, insoleCm, id]
+      [title, brand, numericPrice, JSON.stringify(images), JSON.stringify(sizes), stock, sizeEu, sizeUsUk, insoleCm, oldPrice, id]
     );
     res.json({ product: rows[0] });
   } catch (err) {
