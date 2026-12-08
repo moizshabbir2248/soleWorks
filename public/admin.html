@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -565,7 +565,7 @@ function renderCoupons(coupons) {
           <span class="text-xs px-2 py-0.5 rounded-full bg-neutral-800 border border-neutral-700 text-neutral-300">${esc(couponTypeLabel(c))}</span>
           <span class="text-xs px-2 py-0.5 rounded-full ${active ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-neutral-800 text-neutral-400 border border-neutral-700'}">${active ? 'Active' : 'Inactive'}</span>
         </div>
-        <div class="text-sm text-neutral-400 mt-1">Min order: ${money(minOrder)} · Expires: ${esc(couponExpiryLabel(c.expires_at))}</div>
+        <div class="text-sm text-neutral-400 mt-1">Min order: ${money(minOrder)} | Expires: ${esc(couponExpiryLabel(c.expires_at))}</div>
       </div>
       <div class="flex items-center gap-2 shrink-0">
         <button data-coupon-toggle="${c.id}" class="rounded-lg border border-neutral-700 px-3 py-2.5 min-h-[44px] text-sm hover:bg-neutral-800 transition">${active ? 'Deactivate' : 'Activate'}</button>
@@ -679,7 +679,7 @@ function renderProducts(products) {
           <span class="text-xs px-2 py-0.5 rounded-full bg-neutral-800 border border-neutral-700 text-neutral-300">${esc(p.brand)}</span>
           <span class="text-xs px-2 py-0.5 rounded-full ${inStock ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-red-500/15 text-red-300 border border-red-500/30'}">${inStock ? 'In Stock' : 'Out of Stock'}</span>
         </div>
-        <div class="text-sm text-neutral-400 mt-1">${money(p.price)} · Sizes: ${esc((p.sizes||[]).join(', ') || '-')} · Images: ${images.length}</div>
+        <div class="text-sm text-neutral-400 mt-1">${money(p.price)} | Sizes: ${esc((p.sizes||[]).join(', ') || '-')} | Images: ${images.length}</div>
       </div>
       <div class="flex items-center gap-2 shrink-0">
         <button data-edit="${p.id}" class="rounded-lg border border-neutral-700 px-3 py-2.5 min-h-[44px] text-sm hover:bg-neutral-800 transition">Edit</button>

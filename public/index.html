@@ -1,9 +1,9 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SOLEWORKS Â· Premium Footwear</title>
+<title>SOLEWORKS | Premium Footwear</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -999,7 +999,7 @@
     <div class="review-actions"><button class="write-review-btn" id="write-review-btn">&#9993; Write a Review</button></div>
     <div class="review-grid" id="review-grid">
       <div class="review-card">
-        <div class="stars">â˜…â˜…â˜…â˜…â˜…</div>
+        <div class="stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
         <p class="review-text">Extremely comfortable fitting in my exact size. The quality is far better than I expected for this price.</p>
         <div class="review-author">
           <div class="avatar">A</div>
@@ -1010,7 +1010,7 @@
         </div>
       </div>
       <div class="review-card">
-        <div class="stars">â˜…â˜…â˜…â˜…â˜…</div>
+        <div class="stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
         <p class="review-text">Ordered a pair of sneakers and they arrived in perfect condition. Delivery was quick and well packed.</p>
         <div class="review-author">
           <div class="avatar">S</div>
@@ -1021,7 +1021,7 @@
         </div>
       </div>
       <div class="review-card">
-        <div class="stars">â˜…â˜…â˜…â˜…â˜…</div>
+        <div class="stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
         <p class="review-text">The size guide was very accurate. I got my usual UK size and it fits perfectly. Highly recommended store.</p>
         <div class="review-author">
           <div class="avatar">H</div>
@@ -1032,7 +1032,7 @@
         </div>
       </div>
       <div class="review-card">
-        <div class="stars">â˜…â˜…â˜…â˜…â˜…</div>
+        <div class="stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
         <p class="review-text">Bank transfer was smooth and the team verified my payment within hours. Great customer service!</p>
         <div class="review-author">
           <div class="avatar">F</div>
@@ -1046,7 +1046,7 @@
   </section>
 
   <footer>
-    <p>Â© <span id="year"></span> SOLEWORKS Â· Premium Footwear</p>
+    <p>&copy; <span id="year"></span> SOLEWORKS | Premium Footwear</p>
   </footer>
 
   <div class="overlay" id="overlay"></div>
@@ -2236,7 +2236,7 @@
       $("success-msg").textContent = "Order #" + data.order.id + " received. Subtotal " + money(subtotal) + successDiscount + ", Delivery " + money(delivery) + ", Total " + money(grandTotal) + ". Payment: " + paymentLabel(method) + ".";
 
       var waLines = [
-        "*NEW ORDER #" + data.order.id + " â€” SOLEWORKS*",
+        "*NEW ORDER #" + data.order.id + " - SOLEWORKS*",
         "",
         "Hello! I just placed an order on your store and would like to confirm it.",
         "",
@@ -2247,7 +2247,7 @@
         "*Items:*"
       ];
       cart.forEach(function (it) {
-        waLines.push("â€¢ " + it.title + " (" + (it.size ? "UK " + it.size : "One Size") + ") x" + it.qty + " â€” " + money(it.price * it.qty));
+        waLines.push("- " + it.title + " (" + (it.size ? "UK " + it.size : "One Size") + ") x" + it.qty + " - " + money(it.price * it.qty));
       });
       waLines.push("");
       waLines.push("Subtotal: " + money(subtotal));
