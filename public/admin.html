@@ -209,11 +209,10 @@
               <datalist id="category-options">
                 <option value="Shoes"></option>
                 <option value="Watches"></option>
+                <option value="Jewellery"></option>
                 <option value="Shirts &amp; Trousers"></option>
-                <option value="Hoodies"></option>
-                <option value="Jackets"></option>
+                <option value="3piece Ladies Suit"></option>
                 <option value="Perfumes"></option>
-                <option value="Glasses"></option>
                 <option value="Gadgets"></option>
               </datalist>
             </div>
@@ -270,6 +269,20 @@
             <button id="refresh-products" class="rounded-lg bg-neutral-800 hover:bg-neutral-700 px-4 py-2 text-sm font-medium transition">Refresh</button>
           </div>
           <div id="products-error" class="px-5 pt-3 text-sm text-red-400 min-h-[1.25rem]"></div>
+          <div id="products-loading" class="hidden px-5 py-4 space-y-4">
+            <div class="animate-pulse flex items-center gap-4">
+              <div class="h-16 w-16 rounded-lg bg-neutral-800"></div>
+              <div class="flex-1 space-y-2"><div class="h-3 w-1/2 rounded bg-neutral-800"></div><div class="h-3 w-1/3 rounded bg-neutral-800"></div></div>
+            </div>
+            <div class="animate-pulse flex items-center gap-4">
+              <div class="h-16 w-16 rounded-lg bg-neutral-800"></div>
+              <div class="flex-1 space-y-2"><div class="h-3 w-1/2 rounded bg-neutral-800"></div><div class="h-3 w-1/3 rounded bg-neutral-800"></div></div>
+            </div>
+            <div class="animate-pulse flex items-center gap-4">
+              <div class="h-16 w-16 rounded-lg bg-neutral-800"></div>
+              <div class="flex-1 space-y-2"><div class="h-3 w-1/2 rounded bg-neutral-800"></div><div class="h-3 w-1/3 rounded bg-neutral-800"></div></div>
+            </div>
+          </div>
           <div id="product-list" class="divide-y divide-neutral-800"></div>
           <div id="products-empty" class="hidden px-5 py-10 text-center text-neutral-400">No products yet.</div>
         </div>
@@ -307,14 +320,15 @@ let imagesProcessing = false;
 const MAX_PRODUCT_IMAGES = 5;
 const MAX_IMAGE_BYTES = 1024 * 1024;
 const MAX_IMAGE_DIMENSION = 1600;
-const PRODUCT_CATEGORIES = ["Shoes", "Watches", "Shirts & Trousers", "Hoodies", "Jackets", "Perfumes", "Glasses", "Gadgets"];
+const PRODUCT_CATEGORIES = ["Shoes", "Watches", "Jewellery", "Shirts & Trousers", "3piece Ladies Suit", "Perfumes", "Gadgets"];
 const CATEGORY_STORAGE_KEY = "soleworks_product_categories";
 const CATEGORY_ALIASES = {
   all: "", sneakers: "Shoes", sneaker: "Shoes", sports: "Shoes", sport: "Shoes",
   boots: "Shoes", boot: "Shoes", casual: "Shirts & Trousers", watches: "Watches", watch: "Watches",
-  accessories: "Glasses", accessory: "Glasses",
-  perfume: "Perfumes", perfumes: "Perfumes", fragrance: "Perfumes", cologne: "Perfumes", scent: "Perfumes",
-  jackets: "Jackets", jacket: "Jackets"
+  jewellery: "Jewellery", jewelry: "Jewellery", jewels: "Jewellery", jewel: "Jewellery",
+  "3 piece ladies suit": "3piece Ladies Suit", "3-piece ladies suit": "3piece Ladies Suit",
+  "ladies suit": "3piece Ladies Suit", "3 piece suit": "3piece Ladies Suit",
+  perfume: "Perfumes", perfumes: "Perfumes", fragrance: "Perfumes", cologne: "Perfumes", scent: "Perfumes"
 };
 
 function categoryMap() {
@@ -332,8 +346,10 @@ function inferCategory(p) {
   if (/watch|watches|timepiece/.test(text)) return "Watches";
   if (/glass|glasses|eyewear|sunglass/.test(text)) return "Glasses";
   if (/gadget|electronic|headphone|earbud|speaker|charger|smart|camera|laptop/.test(text)) return "Gadgets";
+  if (/jewel|jewellery|jewelry|necklace|earring|bracelet|pendant|pearl|diamond|\brings?\b/.test(text)) return "Jewellery";
   if (/hoodie/.test(text)) return "Hoodies";
   if (/jacket|jackets|coat|blazer|outerwear/.test(text)) return "Jackets";
+  if (/3\s*-?\s*piece|three\s*-?\s*piece|ladies\s*suit/.test(text)) return "3piece Ladies Suit";
   if (/perfume|fragrance|cologne|scent/.test(text)) return "Perfumes";
   if (/shirt|trouser|pant|formal|casual|outfit/.test(text)) return "Shirts & Trousers";
   if (/shoe|sneaker|runner|trainer|athletic|gym|sport|boot|sandal|loafer|cricket|football/.test(text)) return "Shoes";
@@ -653,11 +669,14 @@ $("coupon-form").addEventListener("submit", async (e) => {
 
 async function loadProducts() {
   $("products-error").textContent = "";
+  $("products-empty").classList.add("hidden");
+  $("products-loading").classList.remove("hidden");
   try {
     const data = await api("/products");
     productsCache = data.products || [];
     renderProducts(productsCache);
   } catch (err) { $("products-error").textContent = err.message; }
+  finally { $("products-loading").classList.add("hidden"); }
 }
 
 function renderProducts(products) {

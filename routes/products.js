@@ -97,6 +97,74 @@ function ensureProductColumns() {
   return ensureProductColumnsPromise;
 }
 
+const PRODUCTS_CACHE_TTL_MS = 30 * 1000;
+let productsCache = null;
+let productsCacheExpiresAt = 0;
+let productsCachePromise = null;
+let productsCacheVersion = 0;
+
+function clearProductsCache() {
+  productsCacheVersion++;
+  productsCache = null;
+  productsCacheExpiresAt = 0;
+  productsCachePromise = null;
+}
+
+async function buildProductsPayload() {
+  await ensureProductColumns();
+  const { rows } = await db.query(
+    `SELECT id, title, brand, price, old_price, images, sizes, stock,
+            size_eu, size_us_uk, insole_cm
+       FROM products
+      ORDER BY created_at DESC`
+  );
+
+  let pendingIds = new Set();
+  try {
+    const pending = await db.query(
+      `SELECT DISTINCT (elem->>'product_id')::int AS pid
+       FROM orders, jsonb_array_elements(items) AS elem
+       WHERE order_status = 'pending'`
+    );
+    pendingIds = new Set(
+      pending.rows.map((r) => Number(r.pid)).filter((n) => Number.isInteger(n) && n > 0)
+    );
+  } catch (e) {
+    pendingIds = new Set();
+  }
+
+  return rows.map((p) => ({
+    ...p,
+    has_pending_order: Number(p.stock) > 0 && pendingIds.has(Number(p.id)),
+  }));
+}
+
+function getProductsPayload() {
+  const now = Date.now();
+  if (productsCache && now < productsCacheExpiresAt) return Promise.resolve(productsCache);
+  if (productsCachePromise) return productsCachePromise;
+
+  const version = productsCacheVersion;
+  const cachePromise = buildProductsPayload()
+    .then((products) => {
+      if (version === productsCacheVersion) {
+        productsCache = products;
+        productsCacheExpiresAt = Date.now() + PRODUCTS_CACHE_TTL_MS;
+      }
+      return products;
+    })
+    .catch((err) => {
+      if (productsCache) return productsCache;
+      throw err;
+    })
+    .finally(() => {
+      if (productsCachePromise === cachePromise) productsCachePromise = null;
+    });
+
+  productsCachePromise = cachePromise;
+  return cachePromise;
+}
+
 function optionalText(value, maxLen = 30) {
   if (value == null) return null;
   const text = String(value).trim();
@@ -112,27 +180,8 @@ function optionalPrice(value) {
 
 router.get("/", async (req, res) => {
   try {
-    await ensureProductColumns();
-    const { rows } = await db.query(
-      "SELECT * FROM products ORDER BY created_at DESC"
-    );
-    let pendingIds = new Set();
-    try {
-      const pending = await db.query(
-        `SELECT DISTINCT (elem->>'product_id')::int AS pid
-         FROM orders, jsonb_array_elements(items) AS elem
-         WHERE order_status = 'pending'`
-      );
-      pendingIds = new Set(
-        pending.rows.map((r) => Number(r.pid)).filter((n) => Number.isInteger(n) && n > 0)
-      );
-    } catch (e) {
-      pendingIds = new Set();
-    }
-    const products = rows.map((p) => ({
-      ...p,
-      has_pending_order: Number(p.stock) > 0 && pendingIds.has(Number(p.id)),
-    }));
+    const products = await getProductsPayload();
+    res.set("Cache-Control", "no-store");
     res.json({ products });
   } catch (err) {
     console.error("Error fetching products:", err);
@@ -181,6 +230,7 @@ router.post("/", authenticate, uploadProductImages, inspectProductImages, async 
        RETURNING *`,
       [title, brand, numericPrice, JSON.stringify(images), JSON.stringify(sizes), stock, sizeEu, sizeUsUk, insoleCm, oldPrice]
     );
+    clearProductsCache();
     res.status(201).json({ product: rows[0] });
   } catch (err) {
     console.error("Error creating product:", err);
@@ -260,6 +310,7 @@ router.put("/:id", authenticate, uploadProductImages, inspectProductImages, asyn
        RETURNING *`,
       [title, brand, numericPrice, JSON.stringify(images), JSON.stringify(sizes), stock, sizeEu, sizeUsUk, insoleCm, oldPrice, id]
     );
+    clearProductsCache();
     res.json({ product: rows[0] });
   } catch (err) {
     console.error("Error updating product:", err);
@@ -283,6 +334,7 @@ router.delete("/:id", authenticate, async (req, res) => {
 
     await db.query("DELETE FROM products WHERE id = $1", [id]);
 
+    clearProductsCache();
     res.json({ message: "Product deleted." });
   } catch (err) {
     console.error("Error deleting product:", err);
@@ -291,3 +343,4 @@ router.delete("/:id", authenticate, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.warmProductsCache = getProductsPayload;

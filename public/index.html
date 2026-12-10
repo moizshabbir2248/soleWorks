@@ -696,6 +696,26 @@
     color: #8A6A00; border: 1px solid #F2D98A; font-size: 11px; font-weight: 700; pointer-events: none;
   }
   .skeleton { background: linear-gradient(90deg, #EFEBE3 25%, #F8F6F1 50%, #EFEBE3 75%); border-color: var(--line); }
+  .skeleton-card { background: #FFFFFF; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+  .skeleton-block { position: relative; overflow: hidden; background: #EFEBE3; }
+  .skeleton-block::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.64), rgba(255,255,255,0)); animation: skeleton-shimmer 1.35s infinite; }
+  .skeleton-media { aspect-ratio: 4 / 3; }
+  .skeleton-body { padding: 14px 14px 16px; display: flex; flex-direction: column; gap: 9px; }
+  .skeleton-line { height: 11px; border-radius: 999px; }
+  .skeleton-brand { width: 42%; height: 9px; }
+  .skeleton-title { width: 88%; height: 14px; }
+  .skeleton-price { width: 52%; height: 15px; }
+  .skeleton-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 7px; }
+  .skeleton-btn { height: 34px; border-radius: 8px; }
+  .load-error { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .retry-btn { padding: 11px 22px; border-radius: 8px; background: #C68B4E; border: 1px solid #C68B4E; color: #FFFFFF; font-size: 13px; font-weight: 700; transition: background .2s, transform .1s; }
+  .retry-btn:hover { background: #B57C43; border-color: #B57C43; transform: translateY(-1px); }
+  .retry-btn:active { transform: translateY(0); }
+  @keyframes skeleton-shimmer { 100% { transform: translateX(100%); } }
+  @media (max-width: 720px) {
+    .skeleton-body { padding: 12px; gap: 8px; }
+    .skeleton-btn { height: 30px; }
+  }
   .overlay { background: rgba(17,17,17,.38); }
   .drawer { background: #fff; border-left: 1px solid var(--line); transition: transform .35s cubic-bezier(.22,.8,.32,1), width .3s ease; }
   .drawer.checkout-open { width: min(1040px, 100vw); }
@@ -1219,31 +1239,42 @@
   var $ = function (id) { return document.getElementById(id); };
 
   var products = [];
-  var productsLoaded = false; // only prune cart after products list is fetched
+  var hasLoadedProductsOnce = false; // never show an empty state before a successful fetch
+  var hasFreshProductsOnce = false;  // only prune the cart after a live API response
+  var isLoadingProducts = true;
+  var isBackgroundRefreshing = false;
+  var productsLoadError = false;
+  var PRODUCTS_CACHE_KEY = "soleworks_products_cache_v1";
+  var PRODUCTS_CACHE_VERSION = 1;
+  var PRODUCT_FETCH_TIMEOUT_MS = 12000;
+  var PRODUCT_LOAD_BUDGET_MS = 32000;
+  var PRODUCT_RETRY_DELAYS = [3000, 6000, 8000, 10000];
+  var productLoadRequestId = 0;
+  var currentProductsSignature = null;
   var cart = [];            // { id, title, brand, price, image, size, qty }
   var appliedCoupon = null; // { code, discount, subtotal }
   var searchTerm = "";
   var activeCategory = "All";
-  var CATEGORIES = ["All", "Shoes", "Watches", "Shirts & Trousers", "Hoodies", "Jackets", "Perfumes", "Glasses", "Gadgets"];
+  var CATEGORIES = ["All", "Shoes", "Watches", "Jewellery", "Shirts & Trousers", "3piece Ladies Suit", "Perfumes", "Gadgets"];
   var PRODUCT_CATEGORIES = CATEGORIES.slice(1);
   var CATEGORY_STORAGE_KEY = "soleworks_product_categories";
   var CATEGORY_PHOTOS = {
     "All": "https://images.unsplash.com/photo-1522897355400-c4fdec73d979?auto=format&fit=crop&w=600&h=600&q=80",
     "Shoes": "https://images.unsplash.com/photo-1543175420-34298ee94d44?auto=format&fit=crop&w=600&h=600&q=80",
     "Watches": "https://images.unsplash.com/photo-1662384201132-c181be518cd2?auto=format&fit=crop&w=600&h=600&q=80",
+    "Jewellery": "https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?auto=format&fit=crop&w=600&h=600&q=80",
     "Shirts & Trousers": "https://images.unsplash.com/photo-1690808672761-2d8829a9a268?auto=format&fit=crop&w=600&h=600&q=80",
-    "Hoodies": "https://images.unsplash.com/photo-1559581958-df379578606a?auto=format&fit=crop&w=600&h=600&q=80",
-    "Jackets": "https://images.unsplash.com/photo-1551028719-00167b16eac5?auto=format&fit=crop&w=600&h=600&q=80",
+    "3piece Ladies Suit": "https://images.pexels.com/photos/25184999/pexels-photo-25184999.jpeg?auto=compress&cs=tinysrgb&w=600&h=600&fit=crop",
     "Perfumes": "https://images.unsplash.com/photo-1590156221350-bbf9f89cd368?auto=format&fit=crop&w=600&h=600&q=80",
-    "Glasses": "https://images.unsplash.com/photo-1662928245746-6b4a1e90f8e4?auto=format&fit=crop&w=600&h=600&q=80",
     "Gadgets": "https://images.unsplash.com/photo-1536656930057-9252abf296a5?auto=format&fit=crop&w=600&h=600&q=80"
   };
   var CATEGORY_ALIASES = {
     "all": "", "sneakers": "Shoes", "sneaker": "Shoes", "sports": "Shoes", "sport": "Shoes",
     "boots": "Shoes", "boot": "Shoes", "casual": "Shirts & Trousers", "watches": "Watches", "watch": "Watches",
-    "accessories": "Glasses", "accessory": "Glasses",
-    "perfume": "Perfumes", "perfumes": "Perfumes", "fragrance": "Perfumes", "cologne": "Perfumes", "scent": "Perfumes",
-    "jackets": "Jackets", "jacket": "Jackets"
+    "jewellery": "Jewellery", "jewelry": "Jewellery", "jewels": "Jewellery", "jewel": "Jewellery",
+    "3 piece ladies suit": "3piece Ladies Suit", "3-piece ladies suit": "3piece Ladies Suit",
+    "ladies suit": "3piece Ladies Suit", "3 piece suit": "3piece Ladies Suit",
+    "perfume": "Perfumes", "perfumes": "Perfumes", "fragrance": "Perfumes", "cologne": "Perfumes", "scent": "Perfumes"
   };
   var qvProduct = null;     // product currently in quick view
   var qvImage = 0;
@@ -1365,8 +1396,10 @@
     if (/watch|watches|timepiece/.test(text)) return "Watches";
     if (/glass|glasses|eyewear|sunglass/.test(text)) return "Glasses";
     if (/gadget|electronic|headphone|earbud|speaker|charger|smart|camera|laptop/.test(text)) return "Gadgets";
+    if (/jewel|jewellery|jewelry|necklace|earring|bracelet|pendant|pearl|diamond|\brings?\b/.test(text)) return "Jewellery";
     if (/hoodie/.test(text)) return "Hoodies";
     if (/jacket|jackets|coat|blazer|outerwear/.test(text)) return "Jackets";
+    if (/3\s*-?\s*piece|three\s*-?\s*piece|ladies\s*suit/.test(text)) return "3piece Ladies Suit";
     if (/perfume|fragrance|cologne|scent/.test(text)) return "Perfumes";
     if (/shirt|trouser|pant|formal|casual|outfit/.test(text)) return "Shirts & Trousers";
     if (/shoe|sneaker|runner|trainer|athletic|gym|sport|boot|sandal|loafer|cricket|football/.test(text)) return "Shoes";
@@ -1583,14 +1616,165 @@
   }
   function setLocked(v) { document.body.classList.toggle("locked", v); }
 
+  /* ---------- Product cache + fetch buffer ---------- */
+  function readProductsCache() {
+    try {
+      var raw = localStorage.getItem(PRODUCTS_CACHE_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (!parsed || parsed.version !== PRODUCTS_CACHE_VERSION || !Array.isArray(parsed.products)) return null;
+      var list = parsed.products.filter(function (p) {
+        return p && typeof p === "object" && p.id !== undefined && p.id !== null;
+      });
+      return list.length ? list : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function clearProductsCache() {
+    try { localStorage.removeItem(PRODUCTS_CACHE_KEY); } catch (e) {}
+  }
+
+  function writeProductsCache(list) {
+    if (!Array.isArray(list) || list.length === 0) {
+      clearProductsCache();
+      return;
+    }
+    try {
+      localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify({
+        version: PRODUCTS_CACHE_VERSION,
+        savedAt: Date.now(),
+        products: list
+      }));
+      return;
+    } catch (e) {}
+
+    try {
+      var portable = list.map(function (p) {
+        var copy = {};
+        Object.keys(p).forEach(function (key) { copy[key] = p[key]; });
+        copy.images = normalizeImages(p).filter(function (src) {
+          return !/^(data|blob):/i.test(String(src));
+        });
+        return copy;
+      });
+      localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify({
+        version: PRODUCTS_CACHE_VERSION,
+        savedAt: Date.now(),
+        products: portable
+      }));
+    } catch (e) {}
+  }
+
+  function buildProductsSignature(list) {
+    return (list || []).map(function (p) {
+      var imgs = normalizeImages(p);
+      var first = imgs.length ? String(imgs[0]) : "";
+      return [
+        p.id, p.title || "", p.brand || "", p.price == null ? "" : p.price,
+        p.old_price == null ? "" : p.old_price, p.stock == null ? "" : p.stock,
+        productCategory(p), p.size_eu || "", p.size_us_uk || "", p.insole_cm || "",
+        p.has_pending_order === true ? "1" : "0",
+        imgs.length, first.length, first.slice(0, 32), first.slice(-24)
+      ].join("|");
+    }).join("~");
+  }
+
+  function wait(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+
+  async function fetchProductsOnce(timeoutMs) {
+    var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var timeoutId = controller ? setTimeout(function () { controller.abort(); }, Math.max(1000, timeoutMs)) : null;
+    var options = { cache: "no-store" };
+    if (controller) options.signal = controller.signal;
+    try {
+      var res = await fetch(API + "/products", options);
+      var data = await res.json().catch(function () { return {}; });
+      if (!res.ok) throw new Error(data.message || "Failed to load products.");
+      if (!Array.isArray(data.products)) throw new Error("Invalid product response.");
+      return data.products;
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
+  }
+
+  async function fetchProductsWithRetry(options) {
+    var silent = Boolean(options && options.silent);
+    var requestId = options && options.requestId;
+    var maxRetries = silent ? 2 : PRODUCT_RETRY_DELAYS.length;
+    var startedAt = Date.now();
+    var attempt = 0;
+    var lastError = null;
+    while (attempt <= maxRetries) {
+      if (requestId !== productLoadRequestId) return { canceled: true };
+      if (attempt > 0) {
+        var delay = PRODUCT_RETRY_DELAYS[Math.min(attempt - 1, PRODUCT_RETRY_DELAYS.length - 1)];
+        var remainingBeforeWait = PRODUCT_LOAD_BUDGET_MS - (Date.now() - startedAt);
+        if (remainingBeforeWait <= 0) break;
+        await wait(Math.min(delay, remainingBeforeWait));
+        if (requestId !== productLoadRequestId) return { canceled: true };
+      }
+      var remaining = PRODUCT_LOAD_BUDGET_MS - (Date.now() - startedAt);
+      if (remaining <= 0) break;
+      try {
+        return { ok: true, products: await fetchProductsOnce(Math.min(PRODUCT_FETCH_TIMEOUT_MS, remaining)) };
+      } catch (err) {
+        lastError = err;
+      }
+      attempt++;
+    }
+    return { ok: false, error: lastError };
+  }
+
   /* ---------- Product grid ---------- */
   function renderSkeletons() {
     var html = "";
-    for (var i = 0; i < 8; i++) html += '<div class="skeleton"></div>';
+    for (var i = 0; i < 8; i++) {
+      html +=
+        '<div class="skeleton-card" aria-hidden="true">' +
+          '<div class="skeleton-block skeleton-media"></div>' +
+          '<div class="skeleton-body">' +
+            '<span class="skeleton-block skeleton-line skeleton-brand"></span>' +
+            '<span class="skeleton-block skeleton-line skeleton-title"></span>' +
+            '<span class="skeleton-block skeleton-line skeleton-price"></span>' +
+            '<div class="skeleton-actions">' +
+              '<span class="skeleton-block skeleton-btn"></span>' +
+              '<span class="skeleton-block skeleton-btn"></span>' +
+            "</div>" +
+          "</div>" +
+        "</div>";
+    }
+    grid.setAttribute("aria-busy", "true");
+    $("result-count").textContent = "";
     grid.innerHTML = html;
   }
 
+  function renderProductLoadError() {
+    grid.removeAttribute("aria-busy");
+    $("new-arrivals").textContent = "FEATURED PICKS";
+    $("result-count").textContent = "";
+    grid.innerHTML = '<div class="empty load-error" role="alert"><span>Unable to load products.</span><button type="button" class="retry-btn" id="retry-products">Tap to retry</button></div>';
+    var retry = $("retry-products");
+    if (retry) retry.addEventListener("click", function () { loadProducts(); });
+  }
+
   function renderProducts() {
+    if (isLoadingProducts) {
+      renderSkeletons();
+      return;
+    }
+    if (productsLoadError) {
+      renderProductLoadError();
+      return;
+    }
+    if (!hasLoadedProductsOnce) {
+      renderSkeletons();
+      return;
+    }
+    grid.removeAttribute("aria-busy");
     var term = searchTerm.trim().toLowerCase();
     var list = products.filter(function (p) {
       var category = productCategory(p);
@@ -1601,6 +1785,10 @@
              category.toLowerCase().indexOf(term) > -1;
     });
     $("new-arrivals").textContent = "FEATURED PICKS";
+    if (list.length === 0 && isBackgroundRefreshing) {
+      renderSkeletons();
+      return;
+    }
     $("result-count").textContent = list.length + " " + (list.length === 1 ? "product" : "products") + (activeCategory !== "All" ? " in " + activeCategory : "");
     if (list.length === 0) {
       var reason = term
@@ -1981,7 +2169,7 @@
   }
 
   function renderCart() {
-    if (productsLoaded && pruneSoldOutCart() > 0) {
+    if (hasFreshProductsOnce && pruneSoldOutCart() > 0) {
       toast("Some items in your cart were sold out and have been removed");
     }
     syncCouponWithCart();
@@ -2108,7 +2296,7 @@
   }
 
   function openCheckoutView() {
-    if (productsLoaded && pruneSoldOutCart() > 0) {
+    if (hasFreshProductsOnce && pruneSoldOutCart() > 0) {
       toast("Some items in your cart were sold out and have been removed");
       renderCart();
     }
@@ -2179,7 +2367,10 @@
       var liveData = liveRes.ok ? await liveRes.json() : null;
       if (liveData && Array.isArray(liveData.products) && liveData.products.length > 0) {
         products = liveData.products;
-        productsLoaded = true;
+        hasLoadedProductsOnce = true;
+        hasFreshProductsOnce = true;
+        currentProductsSignature = buildProductsSignature(products);
+        writeProductsCache(products);
         if (pruneSoldOutCart(products) > 0) {
           renderCart();
           toast("Some items in your cart were sold out and have been removed");
@@ -2310,26 +2501,75 @@
   $("year").textContent = new Date().getFullYear();
 
   /* ---------- Boot ---------- */
+  async function loadProducts(options) {
+    options = options || {};
+    var silent = Boolean(options.silent);
+    var requestId = ++productLoadRequestId;
+    if (!silent) {
+      isLoadingProducts = true;
+      isBackgroundRefreshing = false;
+      productsLoadError = false;
+      renderSkeletons();
+    } else {
+      isBackgroundRefreshing = true;
+    }
+
+    var result = await fetchProductsWithRetry({ silent: silent, requestId: requestId });
+    if (result.canceled || requestId !== productLoadRequestId) return;
+    isBackgroundRefreshing = false;
+    var showingSkeletons = Boolean(grid.querySelector(".skeleton-card"));
+
+    if (result.ok) {
+      var nextProducts = result.products;
+      var nextSignature = buildProductsSignature(nextProducts);
+      var changed = nextSignature !== currentProductsSignature;
+      products = nextProducts;
+      hasLoadedProductsOnce = true;
+      hasFreshProductsOnce = true;
+      isLoadingProducts = false;
+      productsLoadError = false;
+      currentProductsSignature = nextSignature;
+      if (changed || !silent || showingSkeletons) {
+        renderCategoryFilters();
+        renderProducts();
+      }
+      renderCart();
+      setTimeout(function () {
+        if (nextProducts.length) writeProductsCache(nextProducts);
+        else clearProductsCache();
+      }, 0);
+      return;
+    }
+
+    if (!silent) {
+      isLoadingProducts = false;
+      productsLoadError = true;
+      renderCategoryFilters();
+      renderProducts();
+    } else if (showingSkeletons) {
+      renderProducts();
+    }
+  }
+
   logVisitOnce();
   initHeroSlider();
-  (async function init() {
-    renderSkeletons();
-    loadCart();
-    renderCart();
-    renderSavedReviews();
-    renderCategoryFilters();
-    try {
-      var res = await fetch(API + "/products");
-      var data = await res.json();
-      if (!res.ok) throw new Error(data.message || "Failed to load products.");
-      products = data.products || [];
-      productsLoaded = true;
-    } catch (err) {
-      grid.innerHTML = '<div class="empty">Could not load products. Please try again later.</div>';
+  (function init() {
+    var cachedProducts = readProductsCache();
+    if (cachedProducts) {
+      products = cachedProducts;
+      hasLoadedProductsOnce = true;
+      isLoadingProducts = false;
+      productsLoadError = false;
+      currentProductsSignature = buildProductsSignature(products);
+    } else {
+      renderSkeletons();
     }
     renderCategoryFilters();
     renderProducts();
+    loadCart();
     renderCart();
+    renderSavedReviews();
+    loadProducts({ silent: Boolean(cachedProducts) });
   })();
 })();
 </script>

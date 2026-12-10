@@ -7,6 +7,12 @@ const authRoutes = require("./routes/auth");
 const productRoutes = require("./routes/products");
 const orderRoutes = require("./routes/orders");
 
+if (process.env.DATABASE_URL && typeof productRoutes.warmProductsCache === "function") {
+  productRoutes.warmProductsCache().catch((err) => {
+    console.error("Product cache warm-up failed:", err && err.message ? err.message : err);
+  });
+}
+
 const app = express();
 app.use(express.json());
 
