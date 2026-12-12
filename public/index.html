@@ -1121,7 +1121,7 @@
                 </label>
                 <label class="pay-option-row">
                   <input type="radio" name="payment_method" value="local_pickup">
-                  <span><strong>Local Area Pickup</strong><br><span style="color:var(--muted);font-size:12px;">No Delivery Charges</span></span>
+                  <span><strong>Local Area Pickup</strong><br><span style="color:var(--muted);font-size:12px;">Rs. 500 advance required to arrange pickup</span></span>
                 </label>
               </div>
               <div id="pm-note" class="notice-box" style="margin-top:12px;margin-bottom:0;">
@@ -1173,7 +1173,7 @@
     <div class="drawer-foot" id="drawer-foot">
       <div class="sub-row"><span>Subtotal</span><span id="cart-subtotal">Rs. 0</span></div>
       <div class="sub-row" id="cart-discount-row" style="display:none;"><span>Discount (<span id="cart-discount-code"></span>)</span><span id="cart-discount">- Rs. 0</span></div>
-      <div class="sub-row"><span>Delivery Charges</span><span id="cart-delivery">Rs. 0</span></div>
+      <div class="sub-row"><span id="cart-delivery-label">Delivery Charges</span><span id="cart-delivery">Rs. 0</span></div>
       <div class="total-row"><span>Total</span><span id="cart-total">Rs. 0</span></div>
       <button class="checkout-btn" id="checkout-btn">Proceed to Checkout</button>
     </div>
@@ -1255,7 +1255,7 @@
   var appliedCoupon = null; // { code, discount, subtotal }
   var searchTerm = "";
   var activeCategory = "All";
-  var CATEGORIES = ["All", "Shoes", "Watches", "Jewellery", "Shirts & Trousers", "3piece Ladies Suit", "Perfumes", "Gadgets"];
+  var CATEGORIES = ["All", "Shoes", "Watches", "Jewellery", "Shirts & Trousers", "3piece Ladies Suit", "2piece Ladies Suit", "Cosmetics", "Perfumes", "Gadgets"];
   var PRODUCT_CATEGORIES = CATEGORIES.slice(1);
   var CATEGORY_STORAGE_KEY = "soleworks_product_categories";
   var CATEGORY_PHOTOS = {
@@ -1265,6 +1265,8 @@
     "Jewellery": "https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?auto=format&fit=crop&w=600&h=600&q=80",
     "Shirts & Trousers": "https://images.unsplash.com/photo-1690808672761-2d8829a9a268?auto=format&fit=crop&w=600&h=600&q=80",
     "3piece Ladies Suit": "https://images.pexels.com/photos/25184999/pexels-photo-25184999.jpeg?auto=compress&cs=tinysrgb&w=600&h=600&fit=crop",
+    "2piece Ladies Suit": "https://images.pexels.com/photos/20777204/pexels-photo-20777204.jpeg?auto=compress&cs=tinysrgb&w=600&h=600&fit=crop",
+    "Cosmetics": "https://images.pexels.com/photos/7290611/pexels-photo-7290611.jpeg?auto=compress&cs=tinysrgb&w=600&h=600&fit=crop",
     "Perfumes": "https://images.unsplash.com/photo-1590156221350-bbf9f89cd368?auto=format&fit=crop&w=600&h=600&q=80",
     "Gadgets": "https://images.unsplash.com/photo-1536656930057-9252abf296a5?auto=format&fit=crop&w=600&h=600&q=80"
   };
@@ -1274,6 +1276,9 @@
     "jewellery": "Jewellery", "jewelry": "Jewellery", "jewels": "Jewellery", "jewel": "Jewellery",
     "3 piece ladies suit": "3piece Ladies Suit", "3-piece ladies suit": "3piece Ladies Suit",
     "ladies suit": "3piece Ladies Suit", "3 piece suit": "3piece Ladies Suit",
+    "2 piece ladies suit": "2piece Ladies Suit", "2-piece ladies suit": "2piece Ladies Suit",
+    "2 piece suit": "2piece Ladies Suit", "2piece suit": "2piece Ladies Suit", "2-piece suit": "2piece Ladies Suit",
+    "cosmetic": "Cosmetics", "makeup": "Cosmetics", "make-up": "Cosmetics", "make up": "Cosmetics", "beauty": "Cosmetics",
     "perfume": "Perfumes", "perfumes": "Perfumes", "fragrance": "Perfumes", "cologne": "Perfumes", "scent": "Perfumes"
   };
   var qvProduct = null;     // product currently in quick view
@@ -1399,7 +1404,9 @@
     if (/jewel|jewellery|jewelry|necklace|earring|bracelet|pendant|pearl|diamond|\brings?\b/.test(text)) return "Jewellery";
     if (/hoodie/.test(text)) return "Hoodies";
     if (/jacket|jackets|coat|blazer|outerwear/.test(text)) return "Jackets";
+    if (/2\s*-?\s*piece|two\s*-?\s*piece/.test(text)) return "2piece Ladies Suit";
     if (/3\s*-?\s*piece|three\s*-?\s*piece|ladies\s*suit/.test(text)) return "3piece Ladies Suit";
+    if (/cosmetic|make\s*-?\s*up|beauty/.test(text)) return "Cosmetics";
     if (/perfume|fragrance|cologne|scent/.test(text)) return "Perfumes";
     if (/shirt|trouser|pant|formal|casual|outfit/.test(text)) return "Shirts & Trousers";
     if (/shoe|sneaker|runner|trainer|athletic|gym|sport|boot|sandal|loafer|cricket|football/.test(text)) return "Shoes";
@@ -1514,13 +1521,13 @@
     return el ? el.value : "cod_advance";
   }
   function deliveryChargeFor(method) {
-    if (method === "local_pickup") return 0;
+    if (method === "local_pickup") return 500;
     return 500;
   }
   function paymentLabel(method) {
     if (method === "cod_advance") return "Cash on Delivery (Rs. 500 Advance)";
     if (method === "bank_transfer") return "Online Bank Payment";
-    if (method === "local_pickup") return "Local Area Pickup";
+    if (method === "local_pickup") return "Local Area Pickup (Rs. 500 Advance)";
     return method || "N/A";
   }
   function cartDelivery() { return deliveryChargeFor(selectedPaymentMethod()); }
@@ -2161,6 +2168,7 @@
     var del = cartDelivery();
     var discount = couponDiscount();
     if ($("cart-subtotal")) $("cart-subtotal").textContent = money(sub);
+    if ($("cart-delivery-label")) $("cart-delivery-label").textContent = selectedPaymentMethod() === "local_pickup" ? "Pickup Advance" : "Delivery Charges";
     if ($("cart-delivery")) $("cart-delivery").textContent = money(del);
     if ($("cart-discount-row")) $("cart-discount-row").style.display = discount > 0 ? "flex" : "none";
     if ($("cart-discount-code")) $("cart-discount-code").textContent = discount > 0 && appliedCoupon ? appliedCoupon.code : "";
@@ -2255,6 +2263,7 @@
     var sub = cartSubtotal();
     var method = selectedPaymentMethod();
     var del = deliveryChargeFor(method);
+    var chargeLabel = method === "local_pickup" ? "Pickup Advance" : "Delivery Charges";
     var discount = couponDiscount();
     var items = cart.map(function (it) {
       var thumb = it.image
@@ -2273,7 +2282,7 @@
       (discount > 0 && appliedCoupon
         ? '<div class="row coupon-discount-row"><span>Coupon Discount (' + escapeHtml(appliedCoupon.code) + ')</span><span>- ' + money(discount) + "</span></div>"
         : "") +
-      '<div class="row"><span>Delivery Charges</span><span>' + money(del) + "</span></div>" +
+      '<div class="row"><span>' + chargeLabel + '</span><span>' + money(del) + "</span></div>" +
       '<div class="row co-total"><span>Total</span><span>' + money(Math.max(0, sub - discount) + del) + "</span></div>" +
     "</div>";
     $("checkout-summary").innerHTML = items + rows;
@@ -2290,8 +2299,8 @@
       title.textContent = "Online Bank Payment";
       text.textContent = "Delivery charges of Rs. 500 apply. Our team will contact you to confirm payment details.";
     } else {
-      title.textContent = "Local Area Pickup";
-      text.textContent = "No delivery charges for local pickup. We will contact you to arrange collection.";
+      title.textContent = "Local Area Pickup - Rs. 500 Advance Required";
+      text.textContent = "A Rs. 500 advance is required for Local Area Pickup so we can arrange your item from the store/godown. This advance is non-refundable if the order is not collected. We will contact you to arrange pickup.";
     }
   }
 
@@ -2424,7 +2433,8 @@
       var data = await res.json();
       if (!res.ok) throw new Error(data.message || "Failed to place order.");
       var successDiscount = discount > 0 && appliedCoupon ? ", Discount " + money(discount) + " (" + appliedCoupon.code + ")" : "";
-      $("success-msg").textContent = "Order #" + data.order.id + " received. Subtotal " + money(subtotal) + successDiscount + ", Delivery " + money(delivery) + ", Total " + money(grandTotal) + ". Payment: " + paymentLabel(method) + ".";
+      var chargeLabel = method === "local_pickup" ? "Pickup Advance" : "Delivery Charges";
+      $("success-msg").textContent = "Order #" + data.order.id + " received. Subtotal " + money(subtotal) + successDiscount + ", " + chargeLabel + " " + money(delivery) + ", Total " + money(grandTotal) + ". Payment: " + paymentLabel(method) + ".";
 
       var waLines = [
         "*NEW ORDER #" + data.order.id + " - SOLEWORKS*",
@@ -2443,7 +2453,10 @@
       waLines.push("");
       waLines.push("Subtotal: " + money(subtotal));
       if (discount > 0 && appliedCoupon) waLines.push("Coupon: " + appliedCoupon.code + " (-" + money(discount) + ")");
-      waLines.push("Delivery Charges: " + money(delivery));
+      waLines.push(chargeLabel + ": " + money(delivery));
+      if (method === "local_pickup") {
+        waLines.push("Note: Rs. 500 advance is required for Local Area Pickup and is non-refundable if the order is not collected.");
+      }
       waLines.push("*Total: " + money(grandTotal) + "*");
       waLines.push("Payment: " + paymentLabel(method));
       waLines.push("");

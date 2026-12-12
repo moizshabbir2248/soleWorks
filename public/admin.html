@@ -212,6 +212,8 @@
                 <option value="Jewellery"></option>
                 <option value="Shirts &amp; Trousers"></option>
                 <option value="3piece Ladies Suit"></option>
+                <option value="2piece Ladies Suit"></option>
+                <option value="Cosmetics"></option>
                 <option value="Perfumes"></option>
                 <option value="Gadgets"></option>
               </datalist>
@@ -320,7 +322,7 @@ let imagesProcessing = false;
 const MAX_PRODUCT_IMAGES = 5;
 const MAX_IMAGE_BYTES = 1024 * 1024;
 const MAX_IMAGE_DIMENSION = 1600;
-const PRODUCT_CATEGORIES = ["Shoes", "Watches", "Jewellery", "Shirts & Trousers", "3piece Ladies Suit", "Perfumes", "Gadgets"];
+const PRODUCT_CATEGORIES = ["Shoes", "Watches", "Jewellery", "Shirts & Trousers", "3piece Ladies Suit", "2piece Ladies Suit", "Cosmetics", "Perfumes", "Gadgets"];
 const CATEGORY_STORAGE_KEY = "soleworks_product_categories";
 const CATEGORY_ALIASES = {
   all: "", sneakers: "Shoes", sneaker: "Shoes", sports: "Shoes", sport: "Shoes",
@@ -328,6 +330,9 @@ const CATEGORY_ALIASES = {
   jewellery: "Jewellery", jewelry: "Jewellery", jewels: "Jewellery", jewel: "Jewellery",
   "3 piece ladies suit": "3piece Ladies Suit", "3-piece ladies suit": "3piece Ladies Suit",
   "ladies suit": "3piece Ladies Suit", "3 piece suit": "3piece Ladies Suit",
+  "2 piece ladies suit": "2piece Ladies Suit", "2-piece ladies suit": "2piece Ladies Suit",
+  "2 piece suit": "2piece Ladies Suit", "2piece suit": "2piece Ladies Suit", "2-piece suit": "2piece Ladies Suit",
+  cosmetic: "Cosmetics", makeup: "Cosmetics", "make-up": "Cosmetics", "make up": "Cosmetics", beauty: "Cosmetics",
   perfume: "Perfumes", perfumes: "Perfumes", fragrance: "Perfumes", cologne: "Perfumes", scent: "Perfumes"
 };
 
@@ -349,7 +354,9 @@ function inferCategory(p) {
   if (/jewel|jewellery|jewelry|necklace|earring|bracelet|pendant|pearl|diamond|\brings?\b/.test(text)) return "Jewellery";
   if (/hoodie/.test(text)) return "Hoodies";
   if (/jacket|jackets|coat|blazer|outerwear/.test(text)) return "Jackets";
+  if (/2\s*-?\s*piece|two\s*-?\s*piece/.test(text)) return "2piece Ladies Suit";
   if (/3\s*-?\s*piece|three\s*-?\s*piece|ladies\s*suit/.test(text)) return "3piece Ladies Suit";
+  if (/cosmetic|make\s*-?\s*up|beauty/.test(text)) return "Cosmetics";
   if (/perfume|fragrance|cologne|scent/.test(text)) return "Perfumes";
   if (/shirt|trouser|pant|formal|casual|outfit/.test(text)) return "Shirts & Trousers";
   if (/shoe|sneaker|runner|trainer|athletic|gym|sport|boot|sandal|loafer|cricket|football/.test(text)) return "Shoes";
@@ -454,11 +461,11 @@ function statusBadge(status) {
   };
   return `<span class="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold border ${map[s] || map.pending} capitalize">${esc(s)}</span>`;
 }
-function paymentLabel(method) {
+function paymentLabel(method, deliveryCharges) {
   const m = String(method || '').toLowerCase();
   if (m === 'cod_advance') return 'Cash on Delivery (Rs. 500 Advance)';
   if (m === 'bank_transfer' || m === 'online') return 'Online Bank Payment';
-  if (m === 'local_pickup') return 'Local Area Pickup';
+  if (m === 'local_pickup') return Number(deliveryCharges) > 0 ? 'Local Area Pickup (Rs. 500 Advance)' : 'Local Area Pickup';
   if (m === 'cod' || m === 'cash_on_delivery') return 'Cash on Delivery';
   return method || '-';
 }
@@ -498,7 +505,7 @@ function renderOrders(orders) {
       <td class="px-4 py-3 text-neutral-300">${itemsHtml}</td>
       <td class="px-4 py-3 whitespace-nowrap">${money(o.delivery_charges || 0)}</td>
       <td class="px-4 py-3 font-semibold whitespace-nowrap text-emerald-400">${money(o.total_amount)}</td>
-      <td class="px-4 py-3">${esc(paymentLabel(o.payment_method))}</td>
+      <td class="px-4 py-3">${esc(paymentLabel(o.payment_method, o.delivery_charges))}</td>
       <td class="px-4 py-3" data-badge>${statusBadge(st)}</td>
       <td class="px-4 py-3">
         <select data-order-status="${o.id}" class="rounded-lg bg-neutral-950 border border-neutral-700 px-2.5 py-2.5 text-sm min-h-[44px] min-w-[140px] focus:outline-none focus:ring-2 focus:ring-emerald-500">

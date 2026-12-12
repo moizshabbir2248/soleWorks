@@ -9,7 +9,7 @@ const router = express.Router();
 const PAYMENT_METHODS = {
   cod_advance: { delivery_charges: 500, label: "Cash on Delivery (Rs. 500 Advance)" },
   bank_transfer: { delivery_charges: 500, label: "Online Bank Payment" },
-  local_pickup: { delivery_charges: 0, label: "Local Area Pickup" },
+  local_pickup: { delivery_charges: 500, label: "Local Area Pickup (Rs. 500 Advance)" },
 };
 
 const ORDER_STATUSES = ["pending", "confirmed", "shipped", "delivered", "cancelled"];

@@ -27,7 +27,7 @@ function paymentLabel(method) {
   const m = String(method || "").toLowerCase();
   if (m === "cod_advance") return "Cash on Delivery (Rs. 500 Advance)";
   if (m === "bank_transfer" || m === "online") return "Online Bank Payment";
-  if (m === "local_pickup") return "Local Area Pickup";
+  if (m === "local_pickup") return "Local Area Pickup (Rs. 500 Advance)";
   return method || "N/A";
 }
 
@@ -50,8 +50,11 @@ function buildNtfyMessage(order) {
   const hasDelivery = order.delivery_charges != null && order.delivery_charges !== "";
   if (hasDelivery) {
     const subtotal = (Number(order.total_amount) || 0) - (Number(order.delivery_charges) || 0);
+    const chargeLabel = String(order.payment_method || "").toLowerCase() === "local_pickup"
+      ? "Pickup Advance"
+      : "Delivery Charges";
     lines.push(`Subtotal: ${formatRs(subtotal)}`);
-    lines.push(`Delivery Charges: ${formatRs(order.delivery_charges)}`);
+    lines.push(`${chargeLabel}: ${formatRs(order.delivery_charges)}`);
   }
   lines.push(`Total Amount: ${formatRs(order.total_amount)}`);
   if (order.payment_method) lines.push(`Payment Method: ${paymentLabel(order.payment_method)}`);
