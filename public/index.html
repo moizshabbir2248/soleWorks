@@ -177,8 +177,9 @@
   .qty { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 3px; margin-top: 8px; }
   .qty button { width: 24px; height: 24px; border-radius: 6px; font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
   .qty button:hover { background: var(--surface-3); }
-  .qty span { font-size: 13px; font-weight: 700; min-width: 20px; text-align: center; }
-  .cart-item .right { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; }
+   .qty span { font-size: 13px; font-weight: 700; min-width: 20px; text-align: center; }
+   .qty-note { font-size: 11px; color: var(--danger); margin-top: 4px; }
+   .cart-item .right { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; }
   .remove-btn { font-size: 12px; color: var(--danger); font-weight: 600; }
   .remove-btn:hover { text-decoration: underline; }
   .line-total { font-size: 13px; font-weight: 700; }
@@ -2169,18 +2170,24 @@
     return String((product && product.category) || map[String(item && item.id)] || map[titleKey] || "").trim();
   }
 
-  function cartItemCategory(item) {
-    return String((item && item.category) || "").trim();
+  function isFootwearItem(item) {
+    if (!item) return false;
+    var product = products.find(function (p) { return String(p.id) === String(item.id); });
+    var text = [
+      item.category, item.name, item.title, item.type,
+      product && product.category, product && product.name, product && product.title, product && product.type
+    ].filter(Boolean).join(" ").toLowerCase();
+    return /(shoe|footwear|sneaker|slipper|sandal|loafer|heel|boot)/.test(text);
   }
 
   function cartItemMaxQty(item) {
-    return cartItemCategory(item).toLowerCase().includes("shoe") ? 1 : Number.POSITIVE_INFINITY;
+    return isFootwearItem(item) ? 1 : Number.POSITIVE_INFINITY;
   }
 
   function normalizeCartQty(item) {
     var explicit = explicitCartCategory(item);
     var changed = false;
-    if (String(item.category || "") !== explicit) { item.category = explicit; changed = true; }
+    if (explicit && String(item.category || "") !== explicit) { item.category = explicit; changed = true; }
     var max = cartItemMaxQty(item);
     var qty = Math.floor(Number(item.qty));
     if (!isFinite(qty) || qty < 1) qty = 1;
@@ -2296,7 +2303,7 @@
     }
     var qtyChanged = false;
     cart.forEach(function (it) { if (normalizeCartQty(it)) qtyChanged = true; });
-    if (qtyChanged) saveCart();
+    if (qtyChanged) { saveCart(); renderCheckoutSummary(); updateWhatsAppDraft(); }
     syncCouponWithCart();
     var count = cartCount();
     var badge = $("cart-count");
@@ -2317,6 +2324,7 @@
       var sizeLabel = cartItemSize(it);
       var qty = Number(it.qty) || 1;
       var maxQty = cartItemMaxQty(it);
+      var footwearNote = maxQty === 1 ? '<div class="qty-note">Shoes/Footwear max 1 per cart</div>' : "";
       html +=
         '<div class="cart-item">' +
           (it.image ? '<img loading="lazy" decoding="async" src="' + escapeHtml(it.image) + '" alt="" onerror="' + productImageFallbackScript() + '">' : '<div style="width:72px;height:88px;border-radius:10px;background:var(--surface-2)"></div>') +
@@ -2329,6 +2337,7 @@
               "<span>" + qty + "</span>" +
               '<button type="button" data-cart-step="1" data-i="' + i + '"' + (qty >= maxQty ? " disabled" : "") + ' aria-label="Increase quantity">+</button>' +
             "</div>" +
+            footwearNote +
           "</div>" +
           '<div class="right">' +
             '<button class="remove-btn" data-i="' + i + '">Remove</button>' +
@@ -2342,8 +2351,14 @@
       btn.addEventListener("click", function () {
         var it = cart[Number(btn.dataset.i)];
         if (!it) return;
+        var maxQty = cartItemMaxQty(it);
         var qty = (Number(it.qty) || 1) + Number(btn.dataset.cartStep);
-        it.qty = Math.max(1, Math.min(cartItemMaxQty(it), qty));
+        if (qty > maxQty) {
+          renderCart();
+          toast("Shoes/Footwear max 1 per cart");
+          return;
+        }
+        it.qty = Math.max(1, qty);
         saveCart(); renderCart(); renderCheckoutSummary(); updateWhatsAppDraft();
       });
     });
@@ -2542,8 +2557,12 @@
     btn.disabled = true;
     err.textContent = "";
 
-    var items = cart.map(function (it) {
-      return { title: it.title, brand: it.brand, size: cartItemSize(it), quantity: it.qty, price: it.price, product_id: it.id };
+    var items = [];
+    cart.forEach(function (it) {
+      var qty = Math.max(1, Math.floor(Number(it.qty) || 1));
+      for (var i = 0; i < qty; i++) {
+        items.push({ title: it.title, brand: it.brand, size: cartItemSize(it), quantity: 1, price: it.price, product_id: it.id });
+      }
     });
     logIntent("place_order", { items: items.map(function (it) { return { product_id: it.product_id, title: it.title, brand: it.brand }; }) });
 
