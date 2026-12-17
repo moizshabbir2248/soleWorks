@@ -49,12 +49,24 @@ function buildNtfyMessage(order) {
   ];
   const hasDelivery = order.delivery_charges != null && order.delivery_charges !== "";
   if (hasDelivery) {
-    const subtotal = (Number(order.total_amount) || 0) - (Number(order.delivery_charges) || 0);
-    const chargeLabel = String(order.payment_method || "").toLowerCase() === "local_pickup"
-      ? "Pickup Advance"
-      : "Delivery Charges";
-    lines.push(`Subtotal: ${formatRs(subtotal)}`);
-    lines.push(`${chargeLabel}: ${formatRs(order.delivery_charges)}`);
+    const isPickup = String(order.payment_method || "").toLowerCase() === "local_pickup";
+    const total = Number(order.total_amount) || 0;
+    const delivery = Number(order.delivery_charges) || 0;
+    const itemsSubtotal = Array.isArray(order.items)
+      ? order.items.reduce((sum, item) => {
+          const price = Number(item && item.price) || 0;
+          const qty = Number(item && item.quantity) || 1;
+          return sum + price * qty;
+        }, 0)
+      : total - delivery;
+    if (isPickup) {
+      lines.push(`Subtotal: ${formatRs(itemsSubtotal)}`);
+      lines.push(`Advance Safety Charges: ${formatRs(delivery)}`);
+      lines.push(`Remaining on Pickup: ${formatRs(Math.max(0, total - delivery))}`);
+    } else {
+      lines.push(`Subtotal: ${formatRs(total - delivery)}`);
+      lines.push(`Delivery Charges: ${formatRs(delivery)}`);
+    }
   }
   lines.push(`Total Amount: ${formatRs(order.total_amount)}`);
   if (order.payment_method) lines.push(`Payment Method: ${paymentLabel(order.payment_method)}`);

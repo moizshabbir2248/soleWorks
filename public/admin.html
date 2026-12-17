@@ -393,17 +393,32 @@ function clearToken() { localStorage.removeItem("admin_token"); document.cookie 
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c])); }
 function money(n) { const v = Number(n)||0; return "Rs. " + v.toLocaleString("en-PK", { minimumFractionDigits: 0, maximumFractionDigits: 2 }); }
 function productImages(p) {
-  let raw = p && p.images;
-  if (!raw) return [];
+  let raw = p && (p.images || p.image_url || p.image);
+  if (!raw) {
+    const hasImageMeta = p && (p.has_image === true || (Number(p.image_count) || 0) > 0);
+    const imageMetaMissing = p && p.has_image === undefined && p.image_count === undefined;
+    if (p && p.id !== undefined && p.id !== null && (hasImageMeta || imageMetaMissing)) {
+      return [API + "/products/" + encodeURIComponent(String(p.id)) + "/image"];
+    }
+    return [];
+  }
   if (typeof raw === "string") {
     try { raw = JSON.parse(raw); } catch (e) { raw = [raw]; }
   }
   if (!Array.isArray(raw)) raw = [raw];
-  return raw.map(item => {
+  const images = raw.map(item => {
     if (typeof item === "string") return item;
     if (item && typeof item === "object") return item.url || item.src || item.path || "";
     return "";
   }).filter(Boolean);
+  if (!images.length && p && p.id !== undefined && p.id !== null) {
+    const hasImageMeta = p.has_image === true || (Number(p.image_count) || 0) > 0;
+    const imageMetaMissing = p.has_image === undefined && p.image_count === undefined;
+    if (hasImageMeta || imageMetaMissing) {
+      return [API + "/products/" + encodeURIComponent(String(p.id)) + "/image"];
+    }
+  }
+  return images;
 }
 function firstProductImage(p) {
   const imgs = productImages(p);
@@ -698,7 +713,7 @@ function renderProducts(products) {
     const row = document.createElement("div");
     row.className = "p-4 flex flex-col sm:flex-row sm:items-center gap-4";
     row.innerHTML = `
-      <img src="${esc(img)}" alt="" class="h-16 w-16 rounded-lg object-cover bg-neutral-800 border border-neutral-700" onerror="this.style.visibility='hidden'">
+      <img loading="lazy" decoding="async" src="${esc(img)}" alt="" class="h-16 w-16 rounded-lg object-cover bg-neutral-800 border border-neutral-700" onerror="this.style.visibility='hidden'">
       <div class="flex-1 min-w-0">
         <div class="flex flex-wrap items-center gap-2">
           <h3 class="font-semibold truncate">${esc(p.title)}</h3>

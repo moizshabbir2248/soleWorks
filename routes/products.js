@@ -61,6 +61,22 @@ function httpError(status, message) {
   return err;
 }
 
+function isTransientDbError(err) {
+  if (!err) return false;
+  const code = String(err.code || "");
+  return (
+    code === "DB_CONFIG" ||
+    code === "57014" ||
+    code === "ECONNREFUSED" ||
+    code === "ECONNRESET" ||
+    code === "ETIMEDOUT" ||
+    code === "ENOTFOUND" ||
+    /timeout|timed out|terminating connection|connection terminated/i.test(
+      String(err.message || "")
+    )
+  );
+}
+
 function parseSizes(value) {
   if (Array.isArray(value)) return value;
   if (typeof value !== "string") return [];
@@ -98,50 +114,205 @@ function ensureProductColumns() {
 }
 
 const PRODUCTS_CACHE_TTL_MS = 30 * 1000;
+const IMAGE_CACHE_TTL_MS = 10 * 60 * 1000;
+const IMAGE_CACHE_MAX_ENTRIES = 120;
 let productsCache = null;
 let productsCacheExpiresAt = 0;
 let productsCachePromise = null;
 let productsCacheVersion = 0;
+const imageCache = new Map();
+const imageCachePromises = new Map();
+
+function clearImageCache() {
+  imageCache.clear();
+  imageCachePromises.clear();
+}
 
 function clearProductsCache() {
   productsCacheVersion++;
   productsCache = null;
   productsCacheExpiresAt = 0;
   productsCachePromise = null;
+  clearImageCache();
+}
+
+function buildProductImageUrls(id, count) {
+  const urls = [];
+  const safeId = encodeURIComponent(String(id));
+  for (let i = 0; i < count; i++) {
+    urls.push(i === 0 ? `/api/products/${safeId}/image` : `/api/products/${safeId}/image/${i}`);
+  }
+  return urls;
+}
+
+function withProductImageMetadata(product) {
+  const imageCount = Math.max(0, Number(product.image_count) || 0);
+  const images = buildProductImageUrls(product.id, imageCount);
+  return {
+    ...product,
+    images,
+    image_url: images[0] || null,
+    has_image: imageCount > 0,
+    image_count: imageCount,
+  };
+}
+
+function parseStoredImage(value) {
+  let raw = value;
+  if (raw && typeof raw === "object" && !Buffer.isBuffer(raw)) {
+    raw = raw.url || raw.src || raw.path || "";
+  }
+  if (typeof raw !== "string") return null;
+
+  const text = raw.trim();
+  if (!text) return null;
+
+  const dataUrl = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i.exec(text);
+  if (dataUrl) {
+    try {
+      const buffer = Buffer.from(dataUrl[2].replace(/\s+/g, ""), "base64");
+      if (!buffer.length) return null;
+      return { kind: "buffer", contentType: dataUrl[1].toLowerCase(), buffer };
+    } catch (err) {
+      return null;
+    }
+  }
+
+  if (/^https?:\/\//i.test(text) || text.startsWith("/uploads/")) {
+    return { kind: "redirect", location: text };
+  }
+
+  return null;
+}
+
+function readCachedImage(key) {
+  const entry = imageCache.get(key);
+  if (!entry) return undefined;
+  if (entry.expiresAt <= Date.now()) {
+    imageCache.delete(key);
+    return undefined;
+  }
+  return entry.value;
+}
+
+function cacheImage(key, value) {
+  if (!value) return;
+  if (imageCache.size >= IMAGE_CACHE_MAX_ENTRIES) {
+    const oldestKey = imageCache.keys().next().value;
+    if (oldestKey !== undefined) imageCache.delete(oldestKey);
+  }
+  imageCache.set(key, { value, expiresAt: Date.now() + IMAGE_CACHE_TTL_MS });
+}
+
+const IMAGE_QUERY_TIMEOUT_MS = 25000;
+
+async function loadProductImage(id, index) {
+  const key = `${id}:${index}`;
+  const cached = readCachedImage(key);
+  if (cached !== undefined) return cached;
+  if (imageCachePromises.has(key)) return imageCachePromises.get(key);
+
+  const promise = (async () => {
+    const { rows } = await db.query(
+      "SELECT images ->> CAST($2 AS int) AS image FROM products WHERE id = $1",
+      [id, index],
+      { query_timeout: IMAGE_QUERY_TIMEOUT_MS }
+    );
+    if (rows.length === 0) return null;
+
+    const parsed = parseStoredImage(rows[0].image);
+    cacheImage(key, parsed);
+    return parsed;
+  })().finally(() => {
+    imageCachePromises.delete(key);
+  });
+
+  imageCachePromises.set(key, promise);
+  return promise;
+}
+
+async function sendProductImage(req, res, index) {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ message: "Invalid product id." });
+  }
+  if (!Number.isInteger(index) || index < 0) {
+    return res.status(400).json({ message: "Invalid image index." });
+  }
+
+  try {
+    const image = await loadProductImage(id, index);
+    if (!image) {
+      res.set("Cache-Control", "no-store");
+      return res.status(404).json({ message: "Image not found." });
+    }
+
+    res.set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
+    res.set("X-Content-Type-Options", "nosniff");
+
+    if (image.kind === "redirect") {
+      return res.redirect(302, image.location);
+    }
+
+    res.set("Content-Type", image.contentType);
+    res.set("Content-Length", String(image.buffer.length));
+    return res.send(image.buffer);
+  } catch (err) {
+    console.error("Error loading product image:", err);
+    const status = isTransientDbError(err) ? 503 : 500;
+    res.set("Cache-Control", "no-store");
+    res.set("Retry-After", "5");
+    return res.status(status).json({
+      message:
+        status === 503
+          ? "Database is waking up or temporarily unavailable."
+          : "Failed to load product image.",
+    });
+  }
+}
+
+const LIGHT_PRODUCTS_SQL = `SELECT id, title, brand, price, old_price, sizes, stock,
+         size_eu, size_us_uk, insole_cm,
+         CASE WHEN jsonb_typeof(images) = 'array' THEN jsonb_array_length(images) ELSE 0 END AS image_count
+    FROM products
+   ORDER BY created_at DESC`;
+
+const PRODUCT_RETURNING_SQL = `id, title, brand, price, old_price, sizes, stock,
+         size_eu, size_us_uk, insole_cm,
+         CASE WHEN jsonb_typeof(images) = 'array' THEN jsonb_array_length(images) ELSE 0 END AS image_count`;
+
+async function queryLightProducts() {
+  try {
+    return await db.query(LIGHT_PRODUCTS_SQL);
+  } catch (err) {
+    if (!err || err.code !== "42703") throw err;
+    await ensureProductColumns();
+    return db.query(LIGHT_PRODUCTS_SQL);
+  }
 }
 
 async function buildProductsPayload() {
-  await ensureProductColumns();
-  const { rows } = await db.query(
-    `SELECT id, title, brand, price, old_price, images, sizes, stock,
-            size_eu, size_us_uk, insole_cm
-       FROM products
-      ORDER BY created_at DESC`
-  );
-
-  let pendingIds = new Set();
-  try {
-    const pending = await db.query(
+  const [productsResult, pendingResult] = await Promise.all([
+    queryLightProducts(),
+    db.query(
       `SELECT DISTINCT (elem->>'product_id')::int AS pid
        FROM orders, jsonb_array_elements(items) AS elem
        WHERE order_status = 'pending'`
-    );
-    pendingIds = new Set(
-      pending.rows.map((r) => Number(r.pid)).filter((n) => Number.isInteger(n) && n > 0)
-    );
-  } catch (e) {
-    pendingIds = new Set();
-  }
+    ).catch(() => ({ rows: [] })),
+  ]);
+
+  const rows = productsResult.rows;
+  const pendingIds = new Set(
+    pendingResult.rows.map((r) => Number(r.pid)).filter((n) => Number.isInteger(n) && n > 0)
+  );
 
   return rows.map((p) => ({
-    ...p,
+    ...withProductImageMetadata(p),
     has_pending_order: Number(p.stock) > 0 && pendingIds.has(Number(p.id)),
   }));
 }
 
-function getProductsPayload() {
-  const now = Date.now();
-  if (productsCache && now < productsCacheExpiresAt) return Promise.resolve(productsCache);
+function refreshProductsPayload() {
   if (productsCachePromise) return productsCachePromise;
 
   const version = productsCacheVersion;
@@ -154,6 +325,7 @@ function getProductsPayload() {
       return products;
     })
     .catch((err) => {
+      console.error("Error refreshing products cache:", err && err.message ? err.message : err);
       if (productsCache) return productsCache;
       throw err;
     })
@@ -163,6 +335,16 @@ function getProductsPayload() {
 
   productsCachePromise = cachePromise;
   return cachePromise;
+}
+
+function getProductsPayload() {
+  if (productsCache) {
+    if (Date.now() >= productsCacheExpiresAt) {
+      refreshProductsPayload().catch(() => {});
+    }
+    return Promise.resolve(productsCache);
+  }
+  return refreshProductsPayload();
 }
 
 function optionalText(value, maxLen = 30) {
@@ -179,14 +361,32 @@ function optionalPrice(value) {
 }
 
 router.get("/", async (req, res) => {
+  res.set("Cache-Control", "no-store");
   try {
     const products = await getProductsPayload();
-    res.set("Cache-Control", "no-store");
     res.json({ products });
   } catch (err) {
     console.error("Error fetching products:", err);
-    res.status(500).json({ message: "Failed to fetch products." });
+    const status = isTransientDbError(err) ? 503 : 500;
+    res.set("Retry-After", "5");
+    res.status(status).json({
+      products: [],
+      message:
+        status === 503
+          ? "Database is waking up or temporarily unavailable. Please retry."
+          : "Failed to fetch products.",
+      retryable: status === 503,
+    });
   }
+});
+
+router.get("/:id/image", (req, res) => {
+  return sendProductImage(req, res, 0);
+});
+
+router.get("/:id/image/:index", (req, res) => {
+  const index = Number(req.params.index);
+  return sendProductImage(req, res, index);
 });
 
 router.post("/", authenticate, uploadProductImages, inspectProductImages, async (req, res) => {
@@ -227,11 +427,11 @@ router.post("/", authenticate, uploadProductImages, inspectProductImages, async 
     const { rows } = await db.query(
       `INSERT INTO products (title, brand, price, images, sizes, stock, size_eu, size_us_uk, insole_cm, old_price)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-       RETURNING *`,
+       RETURNING ${PRODUCT_RETURNING_SQL}`,
       [title, brand, numericPrice, JSON.stringify(images), JSON.stringify(sizes), stock, sizeEu, sizeUsUk, insoleCm, oldPrice]
     );
     clearProductsCache();
-    res.status(201).json({ product: rows[0] });
+    res.status(201).json({ product: withProductImageMetadata(rows[0]) });
   } catch (err) {
     console.error("Error creating product:", err);
     const statusCode = err && err.statusCode ? err.statusCode : 500;
@@ -307,11 +507,11 @@ router.put("/:id", authenticate, uploadProductImages, inspectProductImages, asyn
        SET title = $1, brand = $2, price = $3, images = $4, sizes = $5, stock = $6,
            size_eu = $7, size_us_uk = $8, insole_cm = $9, old_price = $10
        WHERE id = $11
-       RETURNING *`,
+       RETURNING ${PRODUCT_RETURNING_SQL}`,
       [title, brand, numericPrice, JSON.stringify(images), JSON.stringify(sizes), stock, sizeEu, sizeUsUk, insoleCm, oldPrice, id]
     );
     clearProductsCache();
-    res.json({ product: rows[0] });
+    res.json({ product: withProductImageMetadata(rows[0]) });
   } catch (err) {
     console.error("Error updating product:", err);
     const statusCode = err && err.statusCode ? err.statusCode : 500;

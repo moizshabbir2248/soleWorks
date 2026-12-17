@@ -267,7 +267,7 @@ router.put("/:id/status", authenticate, async (req, res) => {
     return res.status(400).json({ message: "Invalid order status." });
   }
 
-  const client = await db.pool.connect();
+  const client = await db.connect();
   try {
     await client.query("BEGIN");
 
@@ -372,7 +372,7 @@ router.post("/", async (req, res) => {
     }
   }
 
-  const client = await db.pool.connect();
+  const client = await db.connect();
   try {
     const body = req.body || {};
     const first = stringField(body.first_name, 60);
@@ -467,7 +467,8 @@ router.post("/", async (req, res) => {
       discount = validateCouponForSubtotal(couponRows[0], subtotal);
     }
 
-    const expectedTotal = roundMoney(subtotal - discount + deliveryCharges);
+    const totalDelivery = method === "local_pickup" ? 0 : deliveryCharges;
+    const expectedTotal = roundMoney(subtotal - discount + totalDelivery);
     const clientTotal = Number(body.total_amount);
     if (!Number.isFinite(clientTotal) || Math.round(clientTotal * 100) !== Math.round(expectedTotal * 100)) {
       throw httpError(400, "Order total does not match the calculated amount.");

@@ -7,10 +7,17 @@ const authRoutes = require("./routes/auth");
 const productRoutes = require("./routes/products");
 const orderRoutes = require("./routes/orders");
 
-if (process.env.DATABASE_URL && typeof productRoutes.warmProductsCache === "function") {
-  productRoutes.warmProductsCache().catch((err) => {
-    console.error("Product cache warm-up failed:", err && err.message ? err.message : err);
-  });
+if (!db.isConfigured) {
+  console.error(
+    "Server started without a usable database. Product/order APIs will return 503 until DATABASE_URL is fixed."
+  );
+} else if (typeof productRoutes.warmProductsCache === "function") {
+  productRoutes
+    .warmProductsCache()
+    .then(() => console.log("Product cache warm-up completed."))
+    .catch((err) => {
+      console.error("Product cache warm-up failed:", err && err.message ? err.message : err);
+    });
 }
 
 const app = express();
@@ -23,11 +30,18 @@ app.use("/api/products", productRoutes);
 app.use("/api/orders", orderRoutes);
 
 app.get("/health", async (req, res) => {
+  if (!db.isConfigured) {
+    return res.status(503).json({
+      status: "error",
+      message: db.getConfigError() || "Database is not configured.",
+    });
+  }
   try {
     const { rows } = await db.query("SELECT NOW() AS now");
     res.json({ status: "ok", dbTime: rows[0].now });
   } catch (err) {
-    res.status(500).json({ status: "error", message: err.message });
+    const status = err && (err.code === "DB_CONFIG" || /timeout/i.test(err.message || "")) ? 503 : 500;
+    res.status(status).json({ status: "error", message: err.message });
   }
 });
 
@@ -41,6 +55,12 @@ app.use((err, req, res, next) => {
   }
   if (err && (err.message === INVALID_IMAGE_MESSAGE || err.message === "Only image files are allowed.")) {
     return res.status(400).json({ message: err.message });
+  }
+  if (err && (err.code === "DB_CONFIG" || /timeout|timed out/i.test(String(err.message || "")))) {
+    return res.status(503).json({
+      message: "Database is waking up or temporarily unavailable. Please retry.",
+      retryable: true,
+    });
   }
   console.error("Unhandled error:", err);
   res.status(500).json({ message: "Internal server error." });
@@ -80,7 +100,7 @@ if (require.main === module) {
   const shutdown = () => {
     console.log("\nShutting down gracefully...");
     server.close(() => {
-      db.pool.end().finally(() => process.exit(0));
+      db.close().finally(() => process.exit(0));
     });
   };
   process.on("SIGINT", shutdown);

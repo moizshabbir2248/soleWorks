@@ -1245,7 +1245,8 @@
   var isBackgroundRefreshing = false;
   var productsLoadError = false;
   var PRODUCTS_CACHE_KEY = "soleworks_products_cache_v1";
-  var PRODUCTS_CACHE_VERSION = 1;
+  var PRODUCTS_CACHE_VERSION = 2;
+  var FALLBACK_PRODUCTS_URL = "/fallback-products.json";
   var PRODUCT_FETCH_TIMEOUT_MS = 12000;
   var PRODUCT_LOAD_BUDGET_MS = 32000;
   var PRODUCT_RETRY_DELAYS = [3000, 6000, 8000, 10000];
@@ -1298,6 +1299,12 @@
     return String(str == null ? "" : str).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
+  }
+
+  var PRODUCT_IMAGE_FALLBACK = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 750'%3E%3Crect fill='%23f4efe8' width='600' height='750'/%3E%3Crect x='70' y='90' width='460' height='430' rx='18' fill='%23e7ddd0'/%3E%3Ccircle cx='235' cy='255' r='44' fill='%23d1c2ad'/%3E%3Cpath d='M120 470l120-130 88 90 62-58 90 98v50H120z' fill='%23c8b79f'/%3E%3Ctext x='300' y='620' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' fill='%23806b57'%3EImage unavailable%3C/text%3E%3C/svg%3E";
+
+  function productImageFallbackScript() {
+    return "this.onerror=null;this.src='" + PRODUCT_IMAGE_FALLBACK + "';";
   }
   function money(n) {
     var v = Number(n) || 0;
@@ -1444,17 +1451,25 @@
   }
 
   function normalizeImages(p) {
-    var raw = p && p.images;
-    if (!raw) return [];
-    if (typeof raw === "string") {
-      try { raw = JSON.parse(raw); } catch (e) { raw = [raw]; }
+    var raw = p && (p.images || p.image_url || p.image || p.imageUrl);
+    var images = [];
+    if (raw) {
+      if (typeof raw === "string") {
+        try { raw = JSON.parse(raw); } catch (e) { raw = [raw]; }
+      }
+      if (!Array.isArray(raw)) raw = [raw];
+      images = raw.map(function (item) {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object") return item.url || item.src || item.path || "";
+        return "";
+      }).filter(Boolean);
     }
-    if (!Array.isArray(raw)) raw = [raw];
-    return raw.map(function (item) {
-      if (typeof item === "string") return item;
-      if (item && typeof item === "object") return item.url || item.src || item.path || "";
-      return "";
-    }).filter(Boolean);
+    var hasImageMeta = p && (p.has_image === true || (Number(p.image_count) || 0) > 0);
+    var imageMetaMissing = p && p.has_image === undefined && p.image_count === undefined;
+    if (!images.length && p && p.id !== undefined && p.id !== null && (hasImageMeta || imageMetaMissing)) {
+      images = [API + "/products/" + encodeURIComponent(String(p.id)) + "/image"];
+    }
+    return images;
   }
   function safeImage(url) {
     if (!url) return "";
@@ -1530,6 +1545,9 @@
     if (method === "local_pickup") return "Local Area Pickup (Rs. 500 Advance)";
     return method || "N/A";
   }
+  function deliveryAddedToTotalFor(method) {
+    return method === "local_pickup" ? 0 : deliveryChargeFor(method);
+  }
   function cartDelivery() { return deliveryChargeFor(selectedPaymentMethod()); }
   function couponDiscount() {
     if (!appliedCoupon) return 0;
@@ -1537,7 +1555,10 @@
     if (Math.abs(Number(appliedCoupon.subtotal) - subtotal) > 0.009) return 0;
     return Math.max(0, Math.min(Number(appliedCoupon.discount) || 0, subtotal));
   }
-  function cartGrandTotal() { return Math.max(0, cartSubtotal() - couponDiscount()) + cartDelivery(); }
+  function cartGrandTotal() {
+    var method = selectedPaymentMethod();
+    return Math.max(0, cartSubtotal() - couponDiscount()) + deliveryAddedToTotalFor(method);
+  }
   function setCouponMessage(text, type) {
     var el = $("coupon-message");
     if (!el) return;
@@ -1641,6 +1662,25 @@
 
   function clearProductsCache() {
     try { localStorage.removeItem(PRODUCTS_CACHE_KEY); } catch (e) {}
+  }
+
+  async function loadFallbackProducts() {
+    var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var timeoutId = controller ? setTimeout(function () { controller.abort(); }, 3000) : null;
+    try {
+      var options = { cache: "no-store" };
+      if (controller) options.signal = controller.signal;
+      var res = await fetch(FALLBACK_PRODUCTS_URL, options);
+      if (!res.ok) return [];
+      var data = await res.json();
+      return Array.isArray(data) ? data.filter(function (p) {
+        return p && typeof p === "object" && p.id !== undefined && p.id !== null;
+      }) : [];
+    } catch (e) {
+      return [];
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
   }
 
   function writeProductsCache(list) {
@@ -1814,7 +1854,7 @@
       html +=
         '<article class="card" data-id="' + p.id + '">' +
           '<div class="card-media" role="button" tabindex="0" aria-label="Quick view ' + escapeHtml(p.title) + '">' +
-            (img ? '<img loading="lazy" src="' + escapeHtml(img) + '" alt="' + escapeHtml(p.title) + '">'
+            (img ? '<img loading="lazy" decoding="async" src="' + escapeHtml(img) + '" alt="' + escapeHtml(p.title) + '" onerror="' + productImageFallbackScript() + '">'
                  : '<span class="card-placeholder">' + escapeHtml(p.brand) + "</span>") +
           "</div>" +
           '<div class="card-body">' +
@@ -1970,14 +2010,14 @@
 
     var thumbs = "";
     images.forEach(function (src, i) {
-      thumbs += '<button class="' + (i === 0 ? "active" : "") + '" data-i="' + i + '"><img src="' + escapeHtml(src) + '" alt=""></button>';
+      thumbs += '<button class="' + (i === 0 ? "active" : "") + '" data-i="' + i + '"><img loading="lazy" decoding="async" src="' + escapeHtml(src) + '" alt="" onerror="' + productImageFallbackScript() + '"></button>';
     });
 
     var stock = stockInfo(p);
 
     $("gallery-main").innerHTML =
       '<img id="gallery-img" src="' + escapeHtml(images[0] || "") + '" alt="' + escapeHtml(p.title) + '" ' +
-      (images.length ? '' : 'style="display:none"') + ">" +
+      (images.length ? 'onerror="' + productImageFallbackScript() + '"' : 'style="display:none"') + ">" +
       (images.length ? "" : '<div class="card-placeholder">' + escapeHtml(p.brand) + "</div>");
     $("gallery-thumbs").innerHTML = thumbs;
 
@@ -2168,12 +2208,12 @@
     var del = cartDelivery();
     var discount = couponDiscount();
     if ($("cart-subtotal")) $("cart-subtotal").textContent = money(sub);
-    if ($("cart-delivery-label")) $("cart-delivery-label").textContent = selectedPaymentMethod() === "local_pickup" ? "Pickup Advance" : "Delivery Charges";
+    if ($("cart-delivery-label")) $("cart-delivery-label").textContent = selectedPaymentMethod() === "local_pickup" ? "Advance Safety Charges" : "Delivery Charges";
     if ($("cart-delivery")) $("cart-delivery").textContent = money(del);
     if ($("cart-discount-row")) $("cart-discount-row").style.display = discount > 0 ? "flex" : "none";
     if ($("cart-discount-code")) $("cart-discount-code").textContent = discount > 0 && appliedCoupon ? appliedCoupon.code : "";
     if ($("cart-discount")) $("cart-discount").textContent = "- " + money(discount);
-    $("cart-total").textContent = money(Math.max(0, sub - discount) + del);
+    $("cart-total").textContent = money(Math.max(0, sub - discount) + deliveryAddedToTotalFor(selectedPaymentMethod()));
   }
 
   function renderCart() {
@@ -2200,7 +2240,7 @@
       var sizeLabel = cartItemSize(it);
       html +=
         '<div class="cart-item">' +
-          (it.image ? '<img src="' + escapeHtml(it.image) + '" alt="">' : '<div style="width:72px;height:88px;border-radius:10px;background:var(--surface-2)"></div>') +
+          (it.image ? '<img loading="lazy" decoding="async" src="' + escapeHtml(it.image) + '" alt="" onerror="' + productImageFallbackScript() + '">' : '<div style="width:72px;height:88px;border-radius:10px;background:var(--surface-2)"></div>') +
           '<div>' +
             '<div class="name">' + escapeHtml(it.title) + "</div>" +
             '<div class="sub">' + escapeHtml(it.brand) + "</div>" +
@@ -2263,11 +2303,12 @@
     var sub = cartSubtotal();
     var method = selectedPaymentMethod();
     var del = deliveryChargeFor(method);
-    var chargeLabel = method === "local_pickup" ? "Pickup Advance" : "Delivery Charges";
+    var chargeLabel = method === "local_pickup" ? "Advance Safety Charges" : "Delivery Charges";
     var discount = couponDiscount();
+    var totalAfterDiscount = Math.max(0, sub - discount);
     var items = cart.map(function (it) {
       var thumb = it.image
-        ? '<img class="co-thumb" src="' + escapeHtml(it.image) + '" alt="">'
+        ? '<img class="co-thumb" loading="lazy" decoding="async" src="' + escapeHtml(it.image) + '" alt="" onerror="' + productImageFallbackScript() + '">'
         : '<div class="co-thumb co-thumb-empty"></div>';
       return '<div class="co-item">' + thumb +
         '<div class="co-item-info">' +
@@ -2283,7 +2324,10 @@
         ? '<div class="row coupon-discount-row"><span>Coupon Discount (' + escapeHtml(appliedCoupon.code) + ')</span><span>- ' + money(discount) + "</span></div>"
         : "") +
       '<div class="row"><span>' + chargeLabel + '</span><span>' + money(del) + "</span></div>" +
-      '<div class="row co-total"><span>Total</span><span>' + money(Math.max(0, sub - discount) + del) + "</span></div>" +
+      (method === "local_pickup"
+        ? '<div class="row"><span>Remaining on Pickup</span><span>' + money(Math.max(0, totalAfterDiscount - del)) + "</span></div>"
+        : "") +
+      '<div class="row co-total"><span>Total</span><span>' + money(totalAfterDiscount + deliveryAddedToTotalFor(method)) + "</span></div>" +
     "</div>";
     $("checkout-summary").innerHTML = items + rows;
   }
@@ -2300,7 +2344,7 @@
       text.textContent = "Delivery charges of Rs. 500 apply. Our team will contact you to confirm payment details.";
     } else {
       title.textContent = "Local Area Pickup - Rs. 500 Advance Required";
-      text.textContent = "A Rs. 500 advance is required for Local Area Pickup so we can arrange your item from the store/godown. This advance is non-refundable if the order is not collected. We will contact you to arrange pickup.";
+      text.textContent = "A Rs. 500 advance safety charge is required for Local Area Pickup so we can arrange your item from the store/godown. The advance is deducted from your order total and the remaining balance is payable on pickup. This advance is non-refundable if the order is not collected.";
     }
   }
 
@@ -2362,7 +2406,7 @@
     var subtotal = cartSubtotal();
     var delivery = deliveryChargeFor(method);
     var discount = couponDiscount();
-    var grandTotal = Math.max(0, subtotal - discount) + delivery;
+    var grandTotal = Math.max(0, subtotal - discount) + deliveryAddedToTotalFor(method);
 
     if (!first || !last) return err.textContent = "Please enter your first and last name.";
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err.textContent = "Please enter a valid email address.";
@@ -2398,7 +2442,7 @@
       resetCoupon("Cart changed. Please re-apply your coupon.", "error");
     }
     discount = couponDiscount();
-    grandTotal = Math.max(0, subtotal - discount) + delivery;
+    grandTotal = Math.max(0, subtotal - discount) + deliveryAddedToTotalFor(method);
 
     var btn = $("place-btn");
     btn.disabled = true;
@@ -2423,6 +2467,10 @@
       coupon_code: appliedCoupon ? appliedCoupon.code : "",
       items: items
     };
+    if (method === "local_pickup") {
+      payload.advance_charges = delivery;
+      payload.remaining_amount = Math.max(0, grandTotal - delivery);
+    }
 
     try {
       var res = await fetch(API + "/orders", {
@@ -2433,8 +2481,10 @@
       var data = await res.json();
       if (!res.ok) throw new Error(data.message || "Failed to place order.");
       var successDiscount = discount > 0 && appliedCoupon ? ", Discount " + money(discount) + " (" + appliedCoupon.code + ")" : "";
-      var chargeLabel = method === "local_pickup" ? "Pickup Advance" : "Delivery Charges";
-      $("success-msg").textContent = "Order #" + data.order.id + " received. Subtotal " + money(subtotal) + successDiscount + ", " + chargeLabel + " " + money(delivery) + ", Total " + money(grandTotal) + ". Payment: " + paymentLabel(method) + ".";
+      var successCharge = method === "local_pickup"
+        ? ", Advance Safety Charges " + money(delivery) + ", Remaining on Pickup " + money(Math.max(0, grandTotal - delivery))
+        : ", Delivery Charges " + money(delivery);
+      $("success-msg").textContent = "Order #" + data.order.id + " received. Subtotal " + money(subtotal) + successDiscount + successCharge + ", Total " + money(grandTotal) + ". Payment: " + paymentLabel(method) + ".";
 
       var waLines = [
         "*NEW ORDER #" + data.order.id + " - SOLEWORKS*",
@@ -2453,9 +2503,16 @@
       waLines.push("");
       waLines.push("Subtotal: " + money(subtotal));
       if (discount > 0 && appliedCoupon) waLines.push("Coupon: " + appliedCoupon.code + " (-" + money(discount) + ")");
-      waLines.push(chargeLabel + ": " + money(delivery));
       if (method === "local_pickup") {
+        waLines.push("Advance Safety Charges: " + money(delivery));
+        waLines.push("Remaining on Pickup: " + money(Math.max(0, grandTotal - delivery)));
         waLines.push("Note: Rs. 500 advance is required for Local Area Pickup and is non-refundable if the order is not collected.");
+      } else {
+        waLines.push("Delivery Charges: " + money(delivery));
+        if (method === "cod_advance") {
+          waLines.push("Advance Payable Now: " + money(delivery));
+          waLines.push("Remaining COD Payable on Delivery: " + money(Math.max(0, grandTotal - delivery)));
+        }
       }
       waLines.push("*Total: " + money(grandTotal) + "*");
       waLines.push("Payment: " + paymentLabel(method));
@@ -2574,15 +2631,38 @@
       isLoadingProducts = false;
       productsLoadError = false;
       currentProductsSignature = buildProductsSignature(products);
-    } else {
-      renderSkeletons();
+      renderCategoryFilters();
+      renderProducts();
+      loadCart();
+      renderCart();
+      renderSavedReviews();
+      loadProducts({ silent: true });
+      return;
     }
+
+    renderSkeletons();
     renderCategoryFilters();
     renderProducts();
     loadCart();
     renderCart();
     renderSavedReviews();
-    loadProducts({ silent: Boolean(cachedProducts) });
+
+    loadFallbackProducts().then(function (fallbackProducts) {
+      if (hasLoadedProductsOnce) return;
+      if (fallbackProducts.length) {
+        products = fallbackProducts;
+        hasLoadedProductsOnce = true;
+        isLoadingProducts = false;
+        productsLoadError = false;
+        currentProductsSignature = buildProductsSignature(products);
+        renderCategoryFilters();
+        renderProducts();
+        renderCart();
+        loadProducts({ silent: true });
+      } else {
+        loadProducts({ silent: false });
+      }
+    });
   })();
 })();
 </script>
