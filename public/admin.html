@@ -204,19 +204,21 @@
               <p class="text-xs text-neutral-500 mt-1">Optional. Shown struck through on the storefront when higher than Price.</p>
             </div>
             <div>
-              <label class="block text-sm text-neutral-300 mb-1" for="p-category">Category</label>
-              <input id="p-category" type="text" list="category-options" value="Shoes" class="w-full rounded-lg bg-neutral-950 border border-neutral-700 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-500" placeholder="Shoes">
-              <datalist id="category-options">
-                <option value="Shoes"></option>
-                <option value="Watches"></option>
-                <option value="Jewellery"></option>
-                <option value="Shirts &amp; Trousers"></option>
-                <option value="3piece Ladies Suit"></option>
-                <option value="2piece Ladies Suit"></option>
-                <option value="Cosmetics"></option>
-                <option value="Perfumes"></option>
-                <option value="Gadgets"></option>
-              </datalist>
+              <label class="block text-sm text-neutral-300 mb-1" for="p-category-select">Category</label>
+              <select id="p-category-select" class="w-full rounded-lg bg-neutral-950 border border-neutral-700 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                <option value="Shoes">Shoes</option>
+                <option value="Watches">Watches</option>
+                <option value="Jewellery">Jewellery</option>
+                <option value="Shirts &amp; Trousers">Shirts &amp; Trousers</option>
+                <option value="3piece Ladies Suit">3piece Ladies Suit</option>
+                <option value="2piece Ladies Suit">2piece Ladies Suit</option>
+                <option value="Cosmetics">Cosmetics</option>
+                <option value="Perfumes">Perfumes</option>
+                <option value="Gadgets">Gadgets</option>
+                <option value="__other__">Other / New Category</option>
+              </select>
+              <input id="p-category-custom" type="text" class="hidden mt-2 w-full rounded-lg bg-neutral-950 border border-neutral-700 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-500" placeholder="Enter new category name">
+              <p class="text-xs text-neutral-500 mt-1">Choose an existing category or add a new one.</p>
             </div>
             <div>
               <label class="block text-sm text-neutral-300 mb-1" for="p-sizes">Sizes (comma separated)</label>
@@ -344,7 +346,38 @@ function canonicalCategory(value) {
   const text = String(value || "").trim().toLowerCase();
   if (!text) return "";
   if (Object.prototype.hasOwnProperty.call(CATEGORY_ALIASES, text)) return CATEGORY_ALIASES[text];
-  return PRODUCT_CATEGORIES.find((c) => c.toLowerCase() === text) || "";
+  const matched = PRODUCT_CATEGORIES.find((c) => c.toLowerCase() === text);
+  if (matched) return matched;
+  return String(value || "").trim();
+}
+function normalizeCategorySelection(value) {
+  const cleaned = String(value || "").trim();
+  if (!cleaned) return "Shoes";
+  const canonical = canonicalCategory(cleaned);
+  return canonical || cleaned;
+}
+function selectedCategory() {
+  const select = $("p-category-select");
+  if (!select) return "Shoes";
+  if (select.value === "__other__") return String($("p-category-custom").value || "").trim();
+  return normalizeCategorySelection(select.value);
+}
+function setCategoryField(value) {
+  const select = $("p-category-select");
+  const custom = $("p-category-custom");
+  const normalized = normalizeCategorySelection(value);
+  const known = PRODUCT_CATEGORIES.find((c) => c.toLowerCase() === normalized.toLowerCase());
+  if (known) {
+    select.value = known;
+    custom.value = "";
+    custom.classList.add("hidden");
+    custom.required = false;
+    return;
+  }
+  select.value = "__other__";
+  custom.value = normalized;
+  custom.classList.remove("hidden");
+  custom.required = true;
 }
 function inferCategory(p) {
   const text = [p && p.title, p && p.brand].filter(Boolean).join(" ").toLowerCase();
@@ -792,6 +825,18 @@ async function compressProductImage(file) {
 
 $("refresh-products").addEventListener("click", loadProducts);
 $("p-browse").addEventListener("click", () => $("p-image").click());
+$("p-category-select").addEventListener("change", () => {
+  if ($("p-category-select").value === "__other__") {
+    $("p-category-custom").classList.remove("hidden");
+    $("p-category-custom").required = true;
+    $("p-category-custom").focus();
+  } else {
+    $("p-category-custom").value = "";
+    $("p-category-custom").classList.add("hidden");
+    $("p-category-custom").required = false;
+  }
+});
+setCategoryField("Shoes");
 $("p-image").addEventListener("change", async () => {
   const files = Array.from($("p-image").files || []);
   compressedImages = [];
@@ -837,7 +882,7 @@ function resetProductForm() {
   imagesProcessing = false;
   $("product-form").reset();
   $("p-stock").value = "1";
-  $("p-category").value = "Shoes";
+  setCategoryField("Shoes");
   $("p-filename").textContent = "No files selected";
   $("p-preview").classList.add("hidden");
   $("p-preview").removeAttribute("src");
@@ -859,7 +904,7 @@ function editProduct(id) {
   $("p-brand").value = p.brand || "";
   $("p-price").value = p.price != null ? p.price : "";
   $("p-old-price").value = p.old_price != null ? p.old_price : "";
-  $("p-category").value = productCategory(p);
+  setCategoryField(productCategory(p));
   $("p-sizes").value = (p.sizes || []).join(", ");
   $("p-size-eu").value = p.size_eu != null ? p.size_eu : "";
   $("p-size-us-uk").value = p.size_us_uk != null ? p.size_us_uk : "";
@@ -886,13 +931,14 @@ $("product-form").addEventListener("submit", async (e) => {
   const brand = $("p-brand").value.trim();
   const price = $("p-price").value;
   const oldPrice = $("p-old-price").value.trim();
-  const category = $("p-category").value;
+  const category = selectedCategory();
   const sizes = $("p-sizes").value;
   const sizeEu = $("p-size-eu").value.trim();
   const sizeUsUk = $("p-size-us-uk").value.trim();
   const insoleCm = $("p-insole-cm").value.trim();
   const stock = $("p-stock").value;
   if (!title || !brand || price === "") { $("form-error").textContent = "Title, brand and price are required."; return; }
+  if (!category) { $("form-error").textContent = "Please select or enter a category."; return; }
   if (imagesProcessing) { $("form-error").textContent = "Please wait for images to finish compressing."; return; }
   const fd = new FormData();
   fd.append("title", title);

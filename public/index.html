@@ -2162,6 +2162,33 @@
   });
 
   /* ---------- Cart ---------- */
+  function explicitCartCategory(item) {
+    var map = categoryMap();
+    var product = products.find(function (p) { return String(p.id) === String(item.id); });
+    var titleKey = String((item && item.title) || (product && product.title) || "").toLowerCase();
+    return String((product && product.category) || map[String(item && item.id)] || map[titleKey] || "").trim();
+  }
+
+  function cartItemCategory(item) {
+    return String((item && item.category) || "").trim();
+  }
+
+  function cartItemMaxQty(item) {
+    return cartItemCategory(item).toLowerCase().includes("shoe") ? 1 : Number.POSITIVE_INFINITY;
+  }
+
+  function normalizeCartQty(item) {
+    var explicit = explicitCartCategory(item);
+    var changed = false;
+    if (String(item.category || "") !== explicit) { item.category = explicit; changed = true; }
+    var max = cartItemMaxQty(item);
+    var qty = Math.floor(Number(item.qty));
+    if (!isFinite(qty) || qty < 1) qty = 1;
+    if (qty > max) qty = max;
+    if (qty !== Number(item.qty)) { item.qty = qty; changed = true; }
+    return changed;
+  }
+
   function pruneSoldOutCart(productList) {
     var list = productList || products;
     if (!list || list.length === 0) return 0; // never wipe a cart on an empty/failed product load
@@ -2197,7 +2224,7 @@
       if (!silent) openDrawer();
       return;
     }
-    cart.push({ id: product.id, title: product.title, brand: product.brand, price: Number(product.price), image: firstImage(product), size: size, qty: qty });
+    cart.push({ id: product.id, title: product.title, brand: product.brand, category: explicitCartCategory(product), price: Number(product.price), image: firstImage(product), size: size, qty: qty });
     saveCart();
     renderCart();
     if (!silent) { openDrawer(); toast("Added " + product.title + " to cart"); }
@@ -2216,10 +2243,60 @@
     $("cart-total").textContent = money(Math.max(0, sub - discount) + deliveryAddedToTotalFor(selectedPaymentMethod()));
   }
 
+  function updateWhatsAppDraft() {
+    var btn = $("wa-order-btn");
+    if (!btn) return;
+    var method = selectedPaymentMethod();
+    var first = $("f-first").value.trim();
+    var last = $("f-last").value.trim();
+    var phone = $("f-phone").value.trim();
+    var city = $("f-city").value.trim();
+    var subtotal = cartSubtotal();
+    var delivery = deliveryChargeFor(method);
+    var discount = couponDiscount();
+    var grandTotal = Math.max(0, subtotal - discount) + deliveryAddedToTotalFor(method);
+    var lines = [
+      "*ORDER SUMMARY - SOLEWORKS*",
+      "",
+      "Hello! I would like to confirm my order.",
+      "",
+      "Name: " + (first + " " + last).trim(),
+      "Phone: " + phone,
+      "City: " + city,
+      "",
+      "*Items:*"
+    ];
+    cart.forEach(function (it) {
+      lines.push("- " + it.title + " (" + (it.size ? "UK " + it.size : "One Size") + ") x" + it.qty + " - " + money(it.price * it.qty));
+    });
+    lines.push("");
+    lines.push("Subtotal: " + money(subtotal));
+    if (discount > 0 && appliedCoupon) lines.push("Coupon: " + appliedCoupon.code + " (-" + money(discount) + ")");
+    if (method === "local_pickup") {
+      lines.push("Advance Safety Charges: " + money(delivery));
+      lines.push("Remaining on Pickup: " + money(Math.max(0, grandTotal - delivery)));
+      lines.push("Note: Rs. 500 advance is required for Local Area Pickup and is non-refundable if the order is not collected.");
+    } else {
+      lines.push("Delivery Charges: " + money(delivery));
+      if (method === "cod_advance") {
+        lines.push("Advance Payable Now: " + money(delivery));
+        lines.push("Remaining COD Payable on Delivery: " + money(Math.max(0, grandTotal - delivery)));
+      }
+    }
+    lines.push("*Total: " + money(grandTotal) + "*");
+    lines.push("Payment: " + paymentLabel(method));
+    lines.push("");
+    lines.push("Please confirm my order. Thank you!");
+    btn.setAttribute("href", "https://wa.me/923322942248?text=" + encodeURIComponent(lines.join("\n")));
+  }
+
   function renderCart() {
     if (hasFreshProductsOnce && pruneSoldOutCart() > 0) {
       toast("Some items in your cart were sold out and have been removed");
     }
+    var qtyChanged = false;
+    cart.forEach(function (it) { if (normalizeCartQty(it)) qtyChanged = true; });
+    if (qtyChanged) saveCart();
     syncCouponWithCart();
     var count = cartCount();
     var badge = $("cart-count");
@@ -2238,6 +2315,8 @@
     var html = "";
     cart.forEach(function (it, i) {
       var sizeLabel = cartItemSize(it);
+      var qty = Number(it.qty) || 1;
+      var maxQty = cartItemMaxQty(it);
       html +=
         '<div class="cart-item">' +
           (it.image ? '<img loading="lazy" decoding="async" src="' + escapeHtml(it.image) + '" alt="" onerror="' + productImageFallbackScript() + '">' : '<div style="width:72px;height:88px;border-radius:10px;background:var(--surface-2)"></div>') +
@@ -2245,14 +2324,29 @@
             '<div class="name">' + escapeHtml(it.title) + "</div>" +
             '<div class="sub">' + escapeHtml(it.brand) + "</div>" +
             "<div>Size: " + escapeHtml(sizeLabel) + "</div>" +
+            '<div class="qty">' +
+              '<button type="button" data-cart-step="-1" data-i="' + i + '"' + (qty <= 1 ? " disabled" : "") + ' aria-label="Decrease quantity">-</button>' +
+              "<span>" + qty + "</span>" +
+              '<button type="button" data-cart-step="1" data-i="' + i + '"' + (qty >= maxQty ? " disabled" : "") + ' aria-label="Increase quantity">+</button>' +
+            "</div>" +
           "</div>" +
           '<div class="right">' +
             '<button class="remove-btn" data-i="' + i + '">Remove</button>' +
-            '<span class="line-total">' + money(it.price) + "</span>" +
+            '<span class="line-total">' + money(it.price * qty) + "</span>" +
           "</div>" +
         "</div>";
     });
     cartView.innerHTML = html;
+
+    cartView.querySelectorAll("[data-cart-step]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var it = cart[Number(btn.dataset.i)];
+        if (!it) return;
+        var qty = (Number(it.qty) || 1) + Number(btn.dataset.cartStep);
+        it.qty = Math.max(1, Math.min(cartItemMaxQty(it), qty));
+        saveCart(); renderCart(); renderCheckoutSummary(); updateWhatsAppDraft();
+      });
+    });
 
     cartView.querySelectorAll(".remove-btn").forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -2269,12 +2363,12 @@
       var r = localStorage.getItem("soleworks_cart");
       if (r) cart = JSON.parse(r) || [];
     } catch (e) { cart = []; }
-    // Collapse legacy duplicate entries (same product) into one, qty strictly 1.
     var seen = {};
     cart = cart.filter(function (it) {
-      if (!it || String(it.qty) !== "1") return false;          // anything not a single pair is dropped
+      if (!it || it.id == null) return false;
+      normalizeCartQty(it);
       var key = String(it.id);
-      if (seen[key]) return false;                               // drop duplicates
+      if (seen[key]) return false;
       seen[key] = true;
       return true;
     });
@@ -2449,7 +2543,7 @@
     err.textContent = "";
 
     var items = cart.map(function (it) {
-      return { title: it.title, brand: it.brand, size: cartItemSize(it), quantity: 1, price: it.price, product_id: it.id };
+      return { title: it.title, brand: it.brand, size: cartItemSize(it), quantity: it.qty, price: it.price, product_id: it.id };
     });
     logIntent("place_order", { items: items.map(function (it) { return { product_id: it.product_id, title: it.title, brand: it.brand }; }) });
 
